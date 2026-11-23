@@ -9,6 +9,8 @@ import {
   toggleStatus,
   deleteKeywordRevision,
   importKeywordRevisions,
+  bulkUpdateStatus,
+  bulkDeleteKeywordRevisions,
 } from "./keyword-revision.controller.js";
 
 import { authMiddleware } from "../../middlewares/auth.middleware.js";
@@ -19,6 +21,8 @@ import { handleAudioUpload, handleDocumentUpload } from "../../config/multer.js"
 import {
   createKeywordRevisionSchema,
   updateKeywordRevisionSchema,
+  bulkDeleteKeywordRevisionsSchema,
+  bulkUpdateKeywordRevisionStatusSchema,
 } from "./keyword-revision.schema.js";
 
 const router = Router();
@@ -51,6 +55,14 @@ router.post(
   importKeywordRevisions,
 );
 
+// Bulk routes must be registered before /:id
+router.patch(
+  "/bulk/status",
+  allowRoles("ADMIN", "SUPER_ADMIN"),
+  validate(bulkUpdateKeywordRevisionStatusSchema),
+  bulkUpdateStatus,
+);
+
 router.patch(
   "/:id",
   allowRoles("ADMIN", "SUPER_ADMIN"),
@@ -62,6 +74,13 @@ router.patch(
 router.patch("/:id/status", allowRoles("ADMIN", "SUPER_ADMIN"), toggleStatus);
 
 // Super Admin only
+router.delete(
+  "/bulk",
+  allowRoles("SUPER_ADMIN"),
+  validate(bulkDeleteKeywordRevisionsSchema),
+  bulkDeleteKeywordRevisions,
+);
+
 router.delete("/:id", allowRoles("SUPER_ADMIN"), deleteKeywordRevision);
 
 export default router;

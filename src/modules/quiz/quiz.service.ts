@@ -897,3 +897,57 @@ export const deleteQuestion = async (quizId: string, questionId: string) => {
 
   await Promise.all(questionImageKeys(question).map(removeUploadedFile));
 };
+
+// Ids outside the given quiz are ignored
+export const bulkUpdateQuestionStatus = async (
+  quizId: string,
+  ids: string[],
+  isActive: boolean,
+) => {
+  const { count } = await prisma.question.updateMany({
+    where: { quizId, id: { in: ids } },
+    data: { isActive },
+  });
+
+  if (count === 0) {
+    throw new AppError(404, "No matching questions found in this quiz");
+  }
+
+  return { updated: count, requested: ids.length, isActive };
+};
+
+export const bulkDeleteQuestions = async (quizId: string, ids: string[]) => {
+  const questions = await prisma.question.findMany({
+    where: { quizId, id: { in: ids } },
+    select: {
+      id: true,
+      imageKey: true,
+      explanationImageKey: true,
+      options: {
+        select: {
+          imageKey: true,
+        },
+      },
+    },
+  });
+
+  if (questions.length === 0) {
+    throw new AppError(404, "No matching questions found in this quiz");
+  }
+
+  const questionIds = questions.map(({ id }) => id);
+
+  const [, { count }] = await prisma.$transaction([
+    prisma.questionOption.deleteMany({
+      where: { questionId: { in: questionIds } },
+    }),
+    prisma.question.deleteMany({
+      where: { id: { in: questionIds } },
+    }),
+  ]);
+
+  // Files are removed only after the rows are gone
+  await Promise.all(questions.flatMap(questionImageKeys).map(removeUploadedFile));
+
+  return { deleted: count, requested: ids.length };
+};

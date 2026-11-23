@@ -5,6 +5,8 @@ import {
   getKeywordRevisionsSchema,
   getStudentKeywordRevisionsSchema,
   importKeywordRevisionsSchema,
+  type BulkDeleteKeywordRevisionsData,
+  type BulkUpdateKeywordRevisionStatusData,
 } from "./keyword-revision.schema.js";
 import { AppError } from "../../utils/app-error.js";
 import {
@@ -192,6 +194,50 @@ export const importKeywordRevisions = async (
       result.skipped.length
         ? `${result.imported} of ${result.total} keyword(s) imported, ${result.skipped.length} skipped`
         : `${result.imported} of ${result.total} keyword(s) imported successfully`,
+      result,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const bulkUpdateStatus = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { ids, isActive } = req.body as BulkUpdateKeywordRevisionStatusData;
+
+    const result = await keywordRevisionService.bulkUpdateStatus(ids, isActive);
+
+    return sendResponse(
+      res,
+      200,
+      true,
+      `${result.updated} keyword revision(s) ${isActive ? "activated" : "deactivated"}`,
+      result,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const bulkDeleteKeywordRevisions = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { ids } = req.body as BulkDeleteKeywordRevisionsData;
+
+    const result = await keywordRevisionService.bulkDeleteKeywordRevisions(ids);
+
+    return sendResponse(
+      res,
+      200,
+      true,
+      `${result.deleted} keyword revision(s) deleted successfully`,
       result,
     );
   } catch (error) {

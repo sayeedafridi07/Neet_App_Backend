@@ -200,3 +200,23 @@ export type CreateQuestionData = z.infer<typeof createQuestionSchema>;
 export type UpdateQuestionData = z.infer<typeof updateQuestionSchema>;
 
 export type SaveAnswerData = z.infer<typeof saveAnswerSchema>;
+
+const bulkQuestionIds = z
+  .array(z.uuid("Invalid question ID"))
+  .min(1, "At least one ID is required")
+  .max(500, "At most 500 IDs per request")
+  .transform((ids) => [...new Set(ids)]);
+
+export const bulkDeleteQuestionsSchema = z.object({
+  ids: bulkQuestionIds,
+});
+
+// Sets an explicit status rather than flipping each one, so a mixed
+// selection ends up consistent
+export const bulkUpdateQuestionStatusSchema = z.object({
+  ids: bulkQuestionIds,
+  isActive: z.boolean(),
+});
+
+export type BulkDeleteQuestionsData = z.infer<typeof bulkDeleteQuestionsSchema>;
+export type BulkUpdateQuestionStatusData = z.infer<typeof bulkUpdateQuestionStatusSchema>;

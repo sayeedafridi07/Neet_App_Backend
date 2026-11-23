@@ -63,3 +63,25 @@ export const getStudentKeywordRevisionsSchema = z.object({
 export const importKeywordRevisionsSchema = z.object({
   chapterId: z.uuid("Invalid chapter ID"),
 });
+
+const bulkIds = z
+  .array(z.uuid("Invalid keyword revision ID"))
+  .min(1, "At least one ID is required")
+  .max(500, "At most 500 IDs per request")
+  .transform((ids) => [...new Set(ids)]);
+
+export const bulkDeleteKeywordRevisionsSchema = z.object({
+  ids: bulkIds,
+});
+
+// Sets an explicit status rather than flipping each one, so a mixed
+// selection ends up consistent
+export const bulkUpdateKeywordRevisionStatusSchema = z.object({
+  ids: bulkIds,
+  isActive: z.boolean(),
+});
+
+export type BulkDeleteKeywordRevisionsData = z.infer<typeof bulkDeleteKeywordRevisionsSchema>;
+export type BulkUpdateKeywordRevisionStatusData = z.infer<
+  typeof bulkUpdateKeywordRevisionStatusSchema
+>;

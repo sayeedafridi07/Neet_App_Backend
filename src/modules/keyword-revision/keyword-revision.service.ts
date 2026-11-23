@@ -488,3 +488,41 @@ export const importKeywordRevisions = async (chapterId: string, buffer: Buffer) 
     keywordRevisions: created.map(formatKeywordRevision),
   };
 };
+
+export const bulkUpdateStatus = async (ids: string[], isActive: boolean) => {
+  const { count } = await prisma.keywordRevision.updateMany({
+    where: { id: { in: ids } },
+    data: { isActive },
+  });
+
+  if (count === 0) {
+    throw new AppError(404, "No matching keyword revisions found");
+  }
+
+  return { updated: count, requested: ids.length, isActive };
+};
+
+export const bulkDeleteKeywordRevisions = async (ids: string[]) => {
+  const keywordRevisions = await prisma.keywordRevision.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, audioKey: true, imageKey: true },
+  });
+
+  if (keywordRevisions.length === 0) {
+    throw new AppError(404, "No matching keyword revisions found");
+  }
+
+  const { count } = await prisma.keywordRevision.deleteMany({
+    where: { id: { in: keywordRevisions.map(({ id }) => id) } },
+  });
+
+  // Files are removed only after the rows are gone
+  await Promise.all(
+    keywordRevisions.flatMap(({ audioKey, imageKey }) => [
+      removeUploadedFile(audioKey),
+      ...(imageKey ? [removeUploadedFile(imageKey)] : []),
+    ]),
+  );
+
+  return { deleted: count, requested: ids.length };
+};

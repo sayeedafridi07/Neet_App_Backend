@@ -1,6 +1,8 @@
 import { Router } from "express";
 
 import {
+  bulkDeleteQuestions,
+  bulkUpdateQuestionStatus,
   createQuestion,
   createQuiz,
   deleteQuestion,
@@ -25,6 +27,8 @@ import { authMiddleware } from "../../middlewares/auth.middleware.js";
 import { allowRoles } from "../../middlewares/allow-role.middleware.js";
 import { validate } from "../../middlewares/validate.middleware.js";
 import {
+  bulkDeleteQuestionsSchema,
+  bulkUpdateQuestionStatusSchema,
   createQuestionSchema,
   createQuizSchema,
   saveAnswerSchema,
@@ -86,6 +90,14 @@ router.post(
   importQuestions,
 );
 
+// Bulk routes must be registered before /:questionId
+router.patch(
+  "/:quizId/questions/bulk/status",
+  allowRoles("ADMIN", "SUPER_ADMIN"),
+  validate(bulkUpdateQuestionStatusSchema),
+  bulkUpdateQuestionStatus,
+);
+
 router.patch(
   "/:quizId/questions/:questionId",
   allowRoles("ADMIN", "SUPER_ADMIN"),
@@ -96,6 +108,13 @@ router.patch(
 
 // Super Admin only
 router.delete("/:id", allowRoles("SUPER_ADMIN"), deleteQuiz);
+
+router.delete(
+  "/:quizId/questions/bulk",
+  allowRoles("SUPER_ADMIN"),
+  validate(bulkDeleteQuestionsSchema),
+  bulkDeleteQuestions,
+);
 
 router.delete(
   "/:quizId/questions/:questionId",

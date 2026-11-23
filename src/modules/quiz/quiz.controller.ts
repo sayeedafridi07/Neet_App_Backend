@@ -4,7 +4,12 @@ import * as attemptService from "./quiz-attempt.service.js";
 import { sendResponse } from "../../utils/response.js";
 import { AppError } from "../../utils/app-error.js";
 import { getDocumentKind } from "../../config/multer.js";
-import { getQuizzesSchema, getQuestionsSchema } from "./quiz.schema.js";
+import {
+  getQuizzesSchema,
+  getQuestionsSchema,
+  type BulkDeleteQuestionsData,
+  type BulkUpdateQuestionStatusData,
+} from "./quiz.schema.js";
 import {
   EXPLANATION_IMAGE_FIELD_NAME,
   IMAGE_FIELD_NAME,
@@ -440,6 +445,54 @@ export const getQuizResult = async (
     );
 
     return sendResponse(res, 200, true, "Result retrieved successfully", result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const bulkUpdateQuestionStatus = async (
+  req: Request<{ quizId: string }>,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { ids, isActive } = req.body as BulkUpdateQuestionStatusData;
+
+    const result = await quizService.bulkUpdateQuestionStatus(
+      req.params.quizId,
+      ids,
+      isActive,
+    );
+
+    return sendResponse(
+      res,
+      200,
+      true,
+      `${result.updated} question(s) ${isActive ? "activated" : "deactivated"}`,
+      result,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const bulkDeleteQuestions = async (
+  req: Request<{ quizId: string }>,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { ids } = req.body as BulkDeleteQuestionsData;
+
+    const result = await quizService.bulkDeleteQuestions(req.params.quizId, ids);
+
+    return sendResponse(
+      res,
+      200,
+      true,
+      `${result.deleted} question(s) deleted successfully`,
+      result,
+    );
   } catch (error) {
     next(error);
   }
