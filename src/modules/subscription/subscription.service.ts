@@ -4,6 +4,7 @@ import prisma from "../../config/prisma.js";
 import razorpay from "../../config/razorpay.js";
 import { AppError } from "../../utils/app-error.js";
 
+import { validityError } from "./subscription.schema.js";
 import type {
   CheckoutData,
   CreateSubscriptionPlanData,
@@ -93,9 +94,28 @@ export const updateSubscriptionPlan = async (
     );
   }
 
+  const validityType = data.validityType ?? plan.validityType;
+  const merged = {
+    validityType,
+    durationDays:
+      data.durationDays === undefined ? plan.durationDays : data.durationDays,
+    expiresAt: data.expiresAt === undefined ? plan.expiresAt : data.expiresAt,
+  };
+
+  const error = validityError(merged);
+  if (error) {
+    throw new AppError(400, error.message);
+  }
+
   return prisma.subscriptionPlan.update({
     where: { id },
-    data,
+    data: {
+      ...data,
+      // Clear the field that doesn't apply to the validity type
+      ...(validityType === "DURATION"
+        ? { expiresAt: null }
+        : { durationDays: null }),
+    },
   });
 };
 
@@ -140,6 +160,13 @@ export const checkout = async (userId: string, { planId }: CheckoutData) => {
     throw new AppError(404, "Subscription plan not found");
   }
 
+  if (
+    plan.validityType === "FIXED_DATE" &&
+    (!plan.expiresAt || plan.expiresAt <= new Date())
+  ) {
+    throw new AppError(400, "This plan has expired");
+  }
+
   const order = await razorpay.orders.create({
     amount: plan.price,
     currency: plan.currency,
@@ -172,7 +199,13 @@ export const checkout = async (userId: string, { planId }: CheckoutData) => {
     amount: plan.price,
     currency: plan.currency,
     keyId: process.env.RAZORPAY_KEY_ID,
-    plan: { id: plan.id, name: plan.name, durationDays: plan.durationDays },
+    plan: {
+      id: plan.id,
+      name: plan.name,
+      validityType: plan.validityType,
+      durationDays: plan.durationDays,
+      expiresAt: plan.expiresAt,
+    },
   };
 };
 
@@ -229,9 +262,11 @@ export const verifyPayment = async (
     throw new AppError(400, "Payment verification failed");
   }
 
-  const durationDays = (
-    payment.subscription.planSnapshot as { durationDays: number }
-  ).durationDays;
+  const snapshot = payment.subscription.planSnapshot as {
+    validityType?: "DURATION" | "FIXED_DATE";
+    durationDays: number | null;
+    expiresAt: string | null;
+  };
 
   return prisma.$transaction(async (tx) => {
     // Guards against two verify calls racing each other
@@ -251,15 +286,28 @@ export const verifyPayment = async (
       });
     }
 
-    // A renewal bought before expiry starts when the current access ends
     const now = new Date();
+
+    // Fixed date plans run from purchase until the plan's end date
+    if (snapshot.validityType === "FIXED_DATE") {
+      return tx.subscription.update({
+        where: { id: payment.subscriptionId },
+        data: {
+          status: "ACTIVE",
+          startsAt: now,
+          expiresAt: new Date(snapshot.expiresAt!),
+        },
+      });
+    }
+
+    // A renewal bought before expiry starts when the current access ends
     const latest = await tx.subscription.findFirst({
       where: { userId, status: "ACTIVE", expiresAt: { gt: now } },
       orderBy: { expiresAt: "desc" },
     });
 
     const startsAt = latest?.expiresAt ?? now;
-    const expiresAt = new Date(startsAt.getTime() + durationDays * DAY_MS);
+    const expiresAt = new Date(startsAt.getTime() + snapshot.durationDays! * DAY_MS);
 
     return tx.subscription.update({
       where: { id: payment.subscriptionId },

@@ -6,6 +6,7 @@ import {
   createClass,
   updateClass,
   deleteClass,
+  togglePremium,
 } from "./class.controller.js";
 
 import { authMiddleware } from "../../middlewares/auth.middleware.js";
@@ -36,6 +37,8 @@ router.patch(
   validate(updateClassSchema),
   updateClass,
 );
+
+router.patch("/:id/premium", allowRoles("ADMIN", "SUPER_ADMIN"), togglePremium);
 
 // Super Admin only
 router.delete("/:id", allowRoles("SUPER_ADMIN"), deleteClass);

@@ -2,6 +2,43 @@ import prisma from "../../config/prisma.js";
 import { AppError } from "../../utils/app-error.js";
 import type { CreateUserData, UpdateUserData } from "./user.schema.js";
 
+const subscriptionSelect = {
+  id: true,
+  status: true,
+  startsAt: true,
+  expiresAt: true,
+  cancelAtPeriodEnd: true,
+  planSnapshot: true,
+  createdAt: true,
+} as const;
+
+// Only the subscription currently granting access (started and not yet expired)
+export const activeSubscriptionInclude = () => {
+  const now = new Date();
+
+  return {
+    subscriptions: {
+      where: {
+        status: "ACTIVE" as const,
+        startsAt: { lte: now },
+        expiresAt: { gt: now },
+      },
+      orderBy: { expiresAt: "desc" as const },
+      take: 1,
+      select: subscriptionSelect,
+    },
+  };
+};
+
+export const withPremium = <T extends { subscriptions: unknown[] }>(
+  user: T,
+) => {
+  const { subscriptions, ...rest } = user;
+  const subscription = subscriptions[0] ?? null;
+
+  return { ...rest, isPremium: subscription !== null, subscription };
+};
+
 // export const getUsers = async () => {
 //   return prisma.user.findMany({
 //     orderBy: {
@@ -59,6 +96,7 @@ export const getUsers = async (
       omit: {
         accessToken: true,
       },
+      include: activeSubscriptionInclude(),
     }),
 
     prisma.user.count({
@@ -67,7 +105,7 @@ export const getUsers = async (
   ]);
 
   return {
-    users,
+    users: users.map(withPremium),
     pagination: {
       page,
       limit,
@@ -78,14 +116,17 @@ export const getUsers = async (
 };
 
 export const getUserById = async (id: string) => {
-  return prisma.user.findUnique({
+  const result = await prisma.user.findUnique({
     where: {
       id,
     },
     omit: {
       accessToken: true,
     },
+    include: activeSubscriptionInclude(),
   });
+
+  return result && withPremium(result);
 };
 
 export const createUser = async (data: CreateUserData) => {
@@ -99,7 +140,7 @@ export const createUser = async (data: CreateUserData) => {
     throw new AppError(409, "Phone number already in use");
   }
 
-  return prisma.user.create({
+  const result = await prisma.user.create({
     data: {
       ...data,
       profileComplete: true,
@@ -107,7 +148,10 @@ export const createUser = async (data: CreateUserData) => {
     omit: {
       accessToken: true,
     },
+    include: activeSubscriptionInclude(),
   });
+
+  return withPremium(result);
 };
 
 export const updateUser = async (id: string, data: UpdateUserData) => {
@@ -133,15 +177,18 @@ export const updateUser = async (id: string, data: UpdateUserData) => {
     }
   }
 
-  return prisma.user.update({
+  const result = await prisma.user.update({
     where: {
       id,
     },
     omit: {
       accessToken: true,
     },
+    include: activeSubscriptionInclude(),
     data,
   });
+
+  return withPremium(result);
 };
 
 export const toggleStatus = async (id: string) => {
@@ -155,17 +202,20 @@ export const toggleStatus = async (id: string) => {
     throw new AppError(404, "User not found");
   }
 
-  return prisma.user.update({
+  const result = await prisma.user.update({
     where: {
       id,
     },
     omit: {
       accessToken: true,
     },
+    include: activeSubscriptionInclude(),
     data: {
       isActive: !user.isActive,
     },
   });
+
+  return withPremium(result);
 };
 
 export const resetDevice = async (id: string) => {
@@ -179,17 +229,20 @@ export const resetDevice = async (id: string) => {
     throw new AppError(404, "User not found");
   }
 
-  return prisma.user.update({
+  const result = await prisma.user.update({
     where: {
       id,
     },
     omit: {
       accessToken: true,
     },
+    include: activeSubscriptionInclude(),
     data: {
       deviceId: null,
     },
   });
+
+  return withPremium(result);
 };
 
 export const deleteUser = async (id: string) => {

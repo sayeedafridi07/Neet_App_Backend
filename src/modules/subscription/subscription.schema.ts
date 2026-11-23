@@ -17,10 +17,35 @@ const planFields = {
     .nullable()
     .optional(),
   currency: z.string().trim().length(3, "Currency must be a 3-letter code").toUpperCase().optional(),
-  durationDays: z.coerce.number().int().min(1, "Duration must be at least 1 day"),
+  validityType: z.enum(["DURATION", "FIXED_DATE"]),
+  durationDays: z.coerce.number().int().min(1, "Duration must be at least 1 day").nullable().optional(),
+  expiresAt: z.coerce.date().nullable().optional(),
+  offerValidTill: z.coerce.date().nullable().optional(),
   features: z.array(z.string().trim().min(1)).optional(),
   order: z.coerce.number().int().min(0).optional(),
   isActive: formBoolean.optional(),
+};
+
+type ValidityFields = {
+  validityType?: "DURATION" | "FIXED_DATE";
+  durationDays?: number | null;
+  expiresAt?: Date | null;
+};
+
+// Shared with the service so updates are checked against the merged plan
+export const validityError = (data: ValidityFields) => {
+  if (data.validityType === "DURATION" && data.durationDays == null) {
+    return { message: "Duration is required for duration plans", path: ["durationDays"] };
+  }
+  if (data.validityType === "FIXED_DATE") {
+    if (data.expiresAt == null) {
+      return { message: "Expiry date is required for fixed date plans", path: ["expiresAt"] };
+    }
+    if (data.expiresAt <= new Date()) {
+      return { message: "Expiry date must be in the future", path: ["expiresAt"] };
+    }
+  }
+  return null;
 };
 
 export const createSubscriptionPlanSchema = z
@@ -28,6 +53,16 @@ export const createSubscriptionPlanSchema = z
   .refine(
     (data) => data.originalPrice == null || data.originalPrice >= data.price,
     { message: "Original price must be greater than or equal to price", path: ["originalPrice"] },
+  )
+  .superRefine((data, ctx) => {
+    const error = validityError(data);
+    if (error) ctx.addIssue({ code: "custom", ...error });
+  })
+  // Store only the field that matches the validity type
+  .transform((data) =>
+    data.validityType === "DURATION"
+      ? { ...data, expiresAt: null }
+      : { ...data, durationDays: null },
   );
 
 export const updateSubscriptionPlanSchema = z

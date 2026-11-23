@@ -78,3 +78,17 @@ export const deleteClass = async (
     next(error);
   }
 };
+
+export const togglePremium = async (
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const academicClass = await classService.togglePremium(req.params.id);
+
+    return sendResponse(res, 200, true, "Premium status updated successfully", academicClass);
+  } catch (error) {
+    next(error);
+  }
+};

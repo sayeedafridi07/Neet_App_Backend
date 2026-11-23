@@ -126,11 +126,13 @@ export const getQuizzes = async (
   classId?: string,
   subjectId?: string,
   isActive?: boolean,
+  type?: QuizType,
 ) => {
   const skip = (page - 1) * limit;
 
   const where = {
     ...(chapterId ? { chapterId } : {}),
+    ...(type ? { type } : {}),
     ...(classId || subjectId
       ? {
           chapter: {

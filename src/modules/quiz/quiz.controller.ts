@@ -29,7 +29,7 @@ export const getQuizzes = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search, chapterId, classId, subjectId } =
+    const { page, limit, search, chapterId, classId, subjectId, type } =
       getQuizzesSchema.parse(req.query);
 
     // Students only see active quizzes; admins see everything
@@ -43,6 +43,7 @@ export const getQuizzes = async (
       classId,
       subjectId,
       isActive,
+      type,
     );
 
     return sendResponse(
@@ -64,7 +65,7 @@ export const getStudentQuizzes = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search, chapterId, classId, subjectId } =
+    const { page, limit, search, chapterId, classId, subjectId, type } =
       getQuizzesSchema.parse(req.query);
 
     const result = await quizService.getQuizzes(
@@ -75,6 +76,7 @@ export const getStudentQuizzes = async (
       classId,
       subjectId,
       true,
+      type,
     );
 
     const progress = await attemptService.getQuizzesProgress(

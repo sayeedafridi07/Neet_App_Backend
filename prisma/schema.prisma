@@ -82,6 +82,9 @@ model AcademicClass {
   id        String   @id @default(uuid())
   name      String
   slug      String   @unique
+
+  isPremium Boolean  @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -322,6 +325,11 @@ model QuizAttemptAnswer {
   @@index([questionId])
 }
 
+enum PlanValidityType {
+  DURATION
+  FIXED_DATE
+}
+
 model SubscriptionPlan {
   id          String  @id @default(uuid())
   name        String
@@ -332,7 +340,12 @@ model SubscriptionPlan {
   originalPrice Int?
   currency      String @default("INR")
 
-  durationDays Int
+  validityType PlanValidityType
+  durationDays Int?
+  expiresAt    DateTime?
+
+  // Offer validity
+  offerValidTill DateTime?
 
   // Feature list shown to users, e.g. ["Audio lectures", "Test series"]
   features Json?

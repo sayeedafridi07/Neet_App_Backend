@@ -110,3 +110,24 @@ export const deleteClass = async (id: string) => {
     },
   });
 };
+
+export const togglePremium = async (id: string) => {
+  const academicClass = await prisma.academicClass.findUnique({
+    where: {
+      id,
+    },
+  });
+
+  if (!academicClass) {
+    throw new AppError(404, "Class not found");
+  }
+
+  return prisma.academicClass.update({
+    where: {
+      id,
+    },
+    data: {
+      isPremium: !academicClass.isPremium,
+    },
+  });
+};
