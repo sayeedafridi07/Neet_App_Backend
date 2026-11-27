@@ -1,7 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { sendResponse } from "../../utils/response.js";
 import * as authService from "./auth.service.js";
-import * as userService from "../user/user.service.js";
 
 export const adminLogin = async (
   req: Request,
@@ -97,31 +96,6 @@ export const register = async (
     );
 
     return sendResponse(res, 201, true, "User registered successfully", result);
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const getMe = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  try {
-    const user = req.user;
-    const profile = await userService.getUserById(user.id);
-
-    return sendResponse(res, 200, true, "User profile fetched successfully", {
-      id: user.id,
-      phone: user.phone,
-      name: user.name,
-      targetYear: user.targetYear,
-      city: user.city,
-      schoolName: user.schoolName,
-      profileComplete: user.profileComplete,
-      isPremium: profile?.isPremium ?? false,
-      subscription: profile?.subscription ?? null,
-    });
   } catch (error) {
     next(error);
   }

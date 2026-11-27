@@ -93,6 +93,58 @@ export const verifyPaymentSchema = z.object({
   razorpaySignature: z.string().trim().min(1, "Signature is required"),
 });
 
+// =============================================================================
+// Subscriptions & payments listing
+// =============================================================================
+
+const pagination = {
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+};
+
+const dateRange = {
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+};
+
+export const subscriptionStatusEnum = z.enum(["PENDING", "ACTIVE", "EXPIRED", "CANCELLED"]);
+export const paymentStatusEnum = z.enum(["CREATED", "AUTHORIZED", "SUCCESS", "FAILED", "REFUNDED"]);
+
+// Student: own history
+export const getMySubscriptionsSchema = z.object({
+  ...pagination,
+  status: subscriptionStatusEnum.optional(),
+});
+
+export const getMyPaymentsSchema = z.object({
+  ...pagination,
+  status: paymentStatusEnum.optional(),
+});
+
+// Admin: all records. `search` matches the user's name or phone.
+export const getSubscriptionsSchema = z.object({
+  ...pagination,
+  ...dateRange,
+  status: subscriptionStatusEnum.optional(),
+  userId: z.uuid("Invalid user ID").optional(),
+  planId: z.uuid("Invalid plan ID").optional(),
+  search: z.string().trim().min(1).optional(),
+});
+
+export const getPaymentsSchema = z.object({
+  ...pagination,
+  ...dateRange,
+  status: paymentStatusEnum.optional(),
+  userId: z.uuid("Invalid user ID").optional(),
+  subscriptionId: z.uuid("Invalid subscription ID").optional(),
+  search: z.string().trim().min(1).optional(),
+});
+
+export type GetMySubscriptionsQuery = z.infer<typeof getMySubscriptionsSchema>;
+export type GetMyPaymentsQuery = z.infer<typeof getMyPaymentsSchema>;
+export type GetSubscriptionsQuery = z.infer<typeof getSubscriptionsSchema>;
+export type GetPaymentsQuery = z.infer<typeof getPaymentsSchema>;
+
 export type CreateSubscriptionPlanData = z.infer<typeof createSubscriptionPlanSchema>;
 export type UpdateSubscriptionPlanData = z.infer<typeof updateSubscriptionPlanSchema>;
 export type CheckoutData = z.infer<typeof checkoutSchema>;

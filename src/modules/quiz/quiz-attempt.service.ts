@@ -4,6 +4,7 @@ import { AppError } from "../../utils/app-error.js";
 import {
   QuizAnswerStatus,
   QuizAttemptStatus,
+  QuizType,
 } from "../../generated/prisma/enums.js";
 
 import type { SaveAnswerData } from "./quiz.schema.js";
@@ -402,7 +403,9 @@ export const startQuiz = async (quizId: string, userId: string) => {
 
   const startedAt = new Date();
   const expiresAt = new Date(startedAt.getTime() + durationMinutes * 60_000);
-  const shuffled = shuffle(questions);
+  // Test series keep the admin-set question order; other quizzes are shuffled
+  const ordered =
+    quiz.type === QuizType.TEST_SERIES ? questions : shuffle(questions);
 
   const attempt = await prisma.quizAttempt.create({
     data: {
@@ -414,7 +417,7 @@ export const startQuiz = async (quizId: string, userId: string) => {
       round,
       questionsSnapshot: snapshot,
       answers: {
-        create: shuffled.map((q, index) => ({
+        create: ordered.map((q, index) => ({
           questionId: q.id,
           questionOrder: index + 1,
         })),

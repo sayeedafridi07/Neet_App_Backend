@@ -4,7 +4,7 @@ import prisma from "../config/prisma.js";
 
 const createSuperAdmin = async () => {
   try {
-    const email = "superadmin@gmail.com";
+    const email = "superadmin1@gmail.com";
     const password = "Super@123";
 
     const existing = await prisma.admin.findUnique({

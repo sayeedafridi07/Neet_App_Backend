@@ -72,6 +72,7 @@ model Subject {
   id        String   @id @default(uuid())
   name      String
   slug      String   @unique
+  order     Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -82,6 +83,7 @@ model AcademicClass {
   id        String   @id @default(uuid())
   name      String
   slug      String   @unique
+  order     Int      @default(0)
 
   isPremium Boolean  @default(false)
 
@@ -202,9 +204,11 @@ model Question {
   quizId String
   quiz   Quiz @relation(fields: [quizId], references: [id])
 
-  question    String
-  explanation String?
-  imageKey    String?
+  question     String
+  // sha256 of the normalised question text, used to reject duplicates in a quiz
+  questionHash String
+  explanation  String?
+  imageKey     String?
 
   explanationImageKey String?
 
@@ -217,6 +221,7 @@ model Question {
   options QuestionOption[]
 
   @@unique([quizId, order])
+  @@unique([quizId, questionHash])
   @@index([quizId])
   @@index([isActive])
 }
@@ -399,11 +404,24 @@ model Subscription {
   @@index([expiresAt])
 }
 
+// Lifecycle of a single Razorpay payment attempt:
+//   CREATED -> SUCCESS            (normal flow)
+//   CREATED -> FAILED             (bad signature / payment failed)
+//   SUCCESS -> REFUNDED           (money returned after purchase)
 enum PaymentStatus {
+  // Razorpay order created at checkout; the student has not paid (yet).
+  // Abandoned checkouts stay in this state forever.
   CREATED
+  // Bank approved the payment but Razorpay has not captured (settled) it yet.
+  // Only seen with manual capture; not set anywhere in the code today.
   AUTHORIZED
+  // Payment captured and signature verified; the subscription is activated.
   SUCCESS
+  // Payment did not go through, or verification failed (see failureReason).
+  // The subscription is not activated.
   FAILED
+  // A successful payment whose money was returned to the student.
+  // Not set anywhere in the code today (no refund flow yet).
   REFUNDED
 }
 

@@ -2,11 +2,21 @@ import { z } from "zod";
 
 export const createClassSchema = z.object({
   name: z.string().trim().min(1, "Class name is required"),
+  order: z.coerce
+    .number()
+    .int()
+    .min(1, "Order must be a positive integer")
+    .optional(),
 });
 
 export const updateClassSchema = z
   .object({
     name: z.string().trim().min(1, "Class name is required").optional(),
+    order: z.coerce
+      .number()
+      .int()
+      .min(1, "Order must be a positive integer")
+      .optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one field is required",

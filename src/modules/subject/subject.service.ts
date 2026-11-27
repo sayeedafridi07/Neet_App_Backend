@@ -95,9 +95,7 @@ export const getSubjects = async (
       where,
       skip,
       take: limit,
-      orderBy: {
-        createdAt: "desc",
-      },
+      orderBy: [{ order: "asc" }, { createdAt: "asc" }],
     }),
 
     prisma.subject.count({
@@ -144,10 +142,17 @@ export const createSubject = async (data: CreateSubjectData) => {
     throw new AppError(409, "Subject with this name already exists");
   }
 
+  // Default to the end of the list when no order is given
+  const order =
+    data.order ??
+    ((await prisma.subject.aggregate({ _max: { order: true } }))._max.order ??
+      0) + 1;
+
   return prisma.subject.create({
     data: {
       name: data.name,
       slug,
+      order,
     },
   });
 };

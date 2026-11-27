@@ -24,9 +24,7 @@ export const getClasses = async (
       where,
       skip,
       take: limit,
-      orderBy: {
-        createdAt: "desc",
-      },
+      orderBy: [{ order: "asc" }, { createdAt: "asc" }],
     }),
 
     prisma.academicClass.count({
@@ -66,10 +64,17 @@ export const createClass = async (data: CreateClassData) => {
     throw new AppError(409, "Class with this name already exists");
   }
 
+  // Default to the end of the list when no order is given
+  const order =
+    data.order ??
+    ((await prisma.academicClass.aggregate({ _max: { order: true } }))._max.order ??
+      0) + 1;
+
   return prisma.academicClass.create({
     data: {
       name: data.name,
       slug,
+      order,
     },
   });
 };

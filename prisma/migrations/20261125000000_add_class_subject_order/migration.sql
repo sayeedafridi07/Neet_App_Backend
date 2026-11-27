@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "AcademicClass" ADD COLUMN "order" INTEGER NOT NULL DEFAULT 0;
+
+-- AlterTable
+ALTER TABLE "Subject" ADD COLUMN "order" INTEGER NOT NULL DEFAULT 0;

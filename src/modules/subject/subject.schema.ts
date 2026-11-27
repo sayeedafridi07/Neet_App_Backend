@@ -5,6 +5,11 @@ export const createSubjectSchema = z.object({
     .string()
     .trim()
     .min(2, "Subject name must be at least 2 characters"),
+  order: z.coerce
+    .number()
+    .int()
+    .min(1, "Order must be a positive integer")
+    .optional(),
 });
 
 export const updateSubjectSchema = z
@@ -13,6 +18,11 @@ export const updateSubjectSchema = z
       .string()
       .trim()
       .min(2, "Subject name must be at least 2 characters")
+      .optional(),
+    order: z.coerce
+      .number()
+      .int()
+      .min(1, "Order must be a positive integer")
       .optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {

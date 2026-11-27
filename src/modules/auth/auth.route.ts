@@ -9,8 +9,8 @@ import {
   sendOtp,
   verifyOtp,
   register,
-  getMe,
 } from "./auth.controller.js";
+import { getMe } from "../user/user.controller.js";
 import {
   loginSchema,
   mobileSchema,
@@ -36,6 +36,5 @@ router.post(
   register,
 );
 router.post("/logout", authMiddleware, allowRoles("STUDENT"), logout);
-router.get("/me", authMiddleware, allowRoles("STUDENT"), getMe);
 
 export default router;

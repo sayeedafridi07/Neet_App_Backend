@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import prisma from "../../config/prisma.js";
 
@@ -73,6 +73,27 @@ const questionImageKeys = (question: {
   ].filter((key): key is string => Boolean(key));
 
 // format
+const normaliseText = (text: string | null | undefined) =>
+  (text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+// A question is a duplicate when its text and its options' texts (in order)
+// match, ignoring case and spacing. Parts are joined with the unit separator
+// (\x1f). Keep in sync with the backfill in the add_question_hash migration.
+export const hashQuestion = (
+  question: string,
+  options: { text?: string | null }[],
+) =>
+  createHash("sha256")
+    .update(
+      [question, ...options.map((option) => option.text)]
+        .map(normaliseText)
+        .join("\x1f"),
+    )
+    .digest("hex");
+
+const isUniqueViolation = (error: unknown) =>
+  typeof error === "object" && error !== null && (error as { code?: string }).code === "P2002";
+
 function formatQuestion(question: any) {
   const { imageKey, explanationImageKey, ...rest } = question;
 
@@ -513,9 +534,21 @@ const insertQuestion = async (
 
   const order = await getNextQuestionOrder(quizId);
 
+  const questionHash = hashQuestion(data.question, data.options);
+
+  const duplicate = await prisma.question.findUnique({
+    where: { quizId_questionHash: { quizId, questionHash } },
+    select: { id: true },
+  });
+
+  if (duplicate) {
+    throw new AppError(409, "This question already exists in the quiz");
+  }
+
   const question = await prisma.question.create({
     data: {
       question: data.question,
+      questionHash,
       explanation: data.explanation,
       imageKey: imageKeys.image,
       explanationImageKey: imageKeys.explanationImage,
@@ -570,6 +603,10 @@ export const updateQuestion = async (
     ));
   } catch (error) {
     await Promise.all(uploadedKeys.map(removeUploadedFile));
+
+    if (isUniqueViolation(error)) {
+      throw new AppError(409, "This question already exists in the quiz");
+    }
 
     throw error;
   }
@@ -665,6 +702,10 @@ const applyQuestionUpdate = async (
       },
       data: {
         ...fields,
+        questionHash: hashQuestion(
+          fields.question ?? question.question,
+          nextOptions,
+        ),
         imageKey,
         explanationImageKey,
       },
@@ -737,6 +778,44 @@ export const importQuestions = async (
 
   parsed = parsed.filter((entry) => !entry.error);
 
+  // Drop questions already in the quiz, or repeated earlier in the same file.
+  const hashes = parsed.map((entry) => hashQuestion(entry.data!.question, entry.data!.options));
+
+  const existing = new Set(
+    (
+      await prisma.question.findMany({
+        where: { quizId, questionHash: { in: hashes } },
+        select: { questionHash: true },
+      })
+    ).map((row) => row.questionHash),
+  );
+
+  const seen = new Set<string>();
+  const unique: typeof parsed = [];
+  const uniqueHashes: string[] = [];
+
+  parsed.forEach((entry, i) => {
+    const hash = hashes[i]!;
+
+    if (existing.has(hash) || seen.has(hash)) {
+      skipped.push({
+        index: entry.index,
+        preview: entry.preview,
+        error: existing.has(hash)
+          ? "Question already exists in this quiz"
+          : "Duplicate of an earlier question in this file",
+      });
+      return;
+    }
+
+    seen.add(hash);
+    unique.push(entry);
+    uniqueHashes.push(hash);
+  });
+
+  parsed = unique;
+  skipped.sort((a, b) => a.index - b.index);
+
   if (!parsed.length) {
     throw new AppError(
       422,
@@ -806,6 +885,7 @@ export const importQuestions = async (
   const rows = parsed.map(({ data }, index) => ({
     id: randomUUID(),
     question: data!.question,
+    questionHash: uniqueHashes[index]!,
     explanation: data!.explanation,
     isActive: data!.isActive,
     imageKey: imageKeys[index]!.question,
@@ -814,24 +894,66 @@ export const importQuestions = async (
     quizId,
   }));
 
-  const options = parsed.flatMap(({ data }, index) =>
-    data!.options.map((option, optionIndex) => ({
-      questionId: rows[index]!.id,
-      text: option.text,
-      isCorrect: option.isCorrect,
-      imageKey: imageKeys[index]!.options[optionIndex],
-      order: optionIndex + 1,
-    })),
-  );
+  // skipDuplicates drops any question that landed in the quiz after the
+  // duplicate check above; only the questions actually inserted get options.
+  let insertedIds: Set<string>;
 
   try {
-    await prisma.$transaction([
-      prisma.question.createMany({ data: rows }),
-      prisma.questionOption.createMany({ data: options }),
-    ]);
+    insertedIds = await prisma.$transaction(async (tx) => {
+      const inserted = await tx.question.createManyAndReturn({
+        data: rows,
+        skipDuplicates: true,
+        select: { id: true },
+      });
+
+      const ids = new Set(inserted.map((row) => row.id));
+
+      const options = parsed.flatMap(({ data }, index) =>
+        ids.has(rows[index]!.id)
+          ? data!.options.map((option, optionIndex) => ({
+              questionId: rows[index]!.id,
+              text: option.text,
+              isCorrect: option.isCorrect,
+              imageKey: imageKeys[index]!.options[optionIndex],
+              order: optionIndex + 1,
+            }))
+          : [],
+      );
+
+      if (options.length) {
+        await tx.questionOption.createMany({ data: options });
+      }
+
+      return ids;
+    });
   } catch (error) {
     await removeSaved();
     throw error;
+  }
+
+  // Report questions skipped at insert time and remove their images.
+  const dropped = parsed.filter((_, index) => !insertedIds.has(rows[index]!.id));
+
+  if (dropped.length) {
+    for (const entry of dropped) {
+      skipped.push({
+        index: entry.index,
+        preview: entry.preview,
+        error: "Question already exists in this quiz",
+      });
+    }
+
+    skipped.sort((a, b) => a.index - b.index);
+
+    await Promise.all(
+      parsed.flatMap((_, index) => {
+        if (insertedIds.has(rows[index]!.id)) return [];
+        const keys = imageKeys[index]!;
+        return [keys.question, keys.explanation, ...keys.options]
+          .filter((key): key is string => !!key)
+          .map(removeUploadedFile);
+      }),
+    );
   }
 
   const questions = await prisma.question.findMany({

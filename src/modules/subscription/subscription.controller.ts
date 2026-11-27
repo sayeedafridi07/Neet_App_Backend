@@ -1,7 +1,13 @@
 import type { Request, Response, NextFunction } from "express";
 import * as subscriptionService from "./subscription.service.js";
 import { sendResponse } from "../../utils/response.js";
-import { getSubscriptionPlansSchema } from "./subscription.schema.js";
+import {
+  getMyPaymentsSchema,
+  getMySubscriptionsSchema,
+  getPaymentsSchema,
+  getSubscriptionPlansSchema,
+  getSubscriptionsSchema,
+} from "./subscription.schema.js";
 
 // =============================================================================
 // Subscription plans (admin)
@@ -13,7 +19,11 @@ export const getSubscriptionPlans = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search, isActive } = getSubscriptionPlansSchema.parse(req.query);
+    const query = getSubscriptionPlansSchema.parse(req.query);
+    const { page, limit, search } = query;
+
+    // Students only see active plans; admins can filter freely
+    const isActive = req.auth?.type === "STUDENT" ? true : query.isActive;
 
     const result = await subscriptionService.getSubscriptionPlans(page, limit, search, isActive);
 
@@ -29,7 +39,10 @@ export const getSubscriptionPlanById = async (
   next: NextFunction,
 ) => {
   try {
-    const plan = await subscriptionService.getSubscriptionPlanById(req.params.id);
+    const plan = await subscriptionService.getSubscriptionPlanById(
+      req.params.id,
+      req.auth?.type === "STUDENT",
+    );
 
     return sendResponse(res, 200, true, "Subscription plan retrieved successfully", plan);
   } catch (error) {
@@ -122,6 +135,53 @@ export const getMySubscription = async (req: Request, res: Response, next: NextF
     const result = await subscriptionService.getMySubscription(req.user!.id);
 
     return sendResponse(res, 200, true, "Subscription retrieved successfully", result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// =============================================================================
+// Subscriptions & payments listing
+// =============================================================================
+
+export const getMySubscriptions = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await subscriptionService.getMySubscriptions(
+      req.user!.id,
+      getMySubscriptionsSchema.parse(req.query),
+    );
+
+    return sendResponse(res, 200, true, "Subscription history retrieved successfully", result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getMyPayments = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await subscriptionService.getMyPayments(req.user!.id, getMyPaymentsSchema.parse(req.query));
+
+    return sendResponse(res, 200, true, "Payments retrieved successfully", result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getSubscriptions = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await subscriptionService.getSubscriptions(getSubscriptionsSchema.parse(req.query));
+
+    return sendResponse(res, 200, true, "Subscriptions retrieved successfully", result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getPayments = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await subscriptionService.getPayments(getPaymentsSchema.parse(req.query));
+
+    return sendResponse(res, 200, true, "Payments retrieved successfully", result);
   } catch (error) {
     next(error);
   }

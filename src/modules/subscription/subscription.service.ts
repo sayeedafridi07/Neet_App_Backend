@@ -3,11 +3,16 @@ import crypto from "node:crypto";
 import prisma from "../../config/prisma.js";
 import razorpay from "../../config/razorpay.js";
 import { AppError } from "../../utils/app-error.js";
+import type { Prisma } from "../../generated/prisma/client.js";
 
 import { validityError } from "./subscription.schema.js";
 import type {
   CheckoutData,
   CreateSubscriptionPlanData,
+  GetMyPaymentsQuery,
+  GetMySubscriptionsQuery,
+  GetPaymentsQuery,
+  GetSubscriptionsQuery,
   UpdateSubscriptionPlanData,
   VerifyPaymentData,
 } from "./subscription.schema.js";
@@ -67,8 +72,14 @@ export const getSubscriptionPlans = async (
   };
 };
 
-export const getSubscriptionPlanById = async (id: string) => {
-  return findPlanOrThrow(id);
+export const getSubscriptionPlanById = async (id: string, activeOnly = false) => {
+  const plan = await findPlanOrThrow(id);
+
+  if (activeOnly && !plan.isActive) {
+    throw new AppError(404, "Subscription plan not found");
+  }
+
+  return plan;
 };
 
 export const createSubscriptionPlan = async (
@@ -342,4 +353,189 @@ export const getMySubscription = async (userId: string) => {
     // When all purchased access runs out, including renewals
     accessExpiresAt: subscriptions.at(-1)?.expiresAt ?? null,
   };
+};
+
+// =============================================================================
+// Subscriptions & payments listing
+// =============================================================================
+
+const paginate = (page: number, limit: number, total: number) => ({
+  page,
+  limit,
+  total,
+  totalPages: Math.ceil(total / limit),
+});
+
+const createdAtRange = (from?: Date, to?: Date) =>
+  from || to ? { createdAt: { ...(from && { gte: from }), ...(to && { lte: to }) } } : {};
+
+const userSearch = (search?: string) =>
+  search
+    ? {
+        user: {
+          OR: [
+            { name: { contains: search, mode: "insensitive" as const } },
+            { phone: { contains: search } },
+          ],
+        },
+      }
+    : {};
+
+const userSummarySelect = { id: true, name: true, phone: true } as const;
+
+// Never expose the provider signature
+const paymentSelect = {
+  id: true,
+  subscriptionId: true,
+  amount: true,
+  currency: true,
+  status: true,
+  provider: true,
+  providerOrderId: true,
+  providerPaymentId: true,
+  failureReason: true,
+  paidAt: true,
+  createdAt: true,
+} as const;
+
+const subscriptionSelect = {
+  id: true,
+  planId: true,
+  status: true,
+  startsAt: true,
+  expiresAt: true,
+  cancelledAt: true,
+  cancelAtPeriodEnd: true,
+  planSnapshot: true,
+  createdAt: true,
+} as const;
+
+// ----- Student ---------------------------------------------------------------
+
+export const getMySubscriptions = async (
+  userId: string,
+  { page, limit, status }: GetMySubscriptionsQuery,
+) => {
+  // PENDING = abandoned checkouts; hide unless explicitly requested
+  const where: Prisma.SubscriptionWhereInput = {
+    userId,
+    status: status ?? { not: "PENDING" },
+  };
+
+  const [subscriptions, total] = await Promise.all([
+    prisma.subscription.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: "desc" },
+      select: {
+        ...subscriptionSelect,
+        payments: {
+          where: { status: "SUCCESS" },
+          select: paymentSelect,
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    }),
+    prisma.subscription.count({ where }),
+  ]);
+
+  return { subscriptions, pagination: paginate(page, limit, total) };
+};
+
+export const getMyPayments = async (userId: string, { page, limit, status }: GetMyPaymentsQuery) => {
+  // CREATED = order opened but never paid; hide unless explicitly requested
+  const where: Prisma.PaymentWhereInput = {
+    userId,
+    status: status ?? { not: "CREATED" },
+  };
+
+  const [payments, total] = await Promise.all([
+    prisma.payment.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: "desc" },
+      select: {
+        ...paymentSelect,
+        subscription: { select: { id: true, status: true, planSnapshot: true } },
+      },
+    }),
+    prisma.payment.count({ where }),
+  ]);
+
+  return { payments, pagination: paginate(page, limit, total) };
+};
+
+// ----- Admin -----------------------------------------------------------------
+
+export const getSubscriptions = async ({
+  page,
+  limit,
+  status,
+  userId,
+  planId,
+  search,
+  from,
+  to,
+}: GetSubscriptionsQuery) => {
+  const where: Prisma.SubscriptionWhereInput = {
+    ...(status && { status }),
+    ...(userId && { userId }),
+    ...(planId && { planId }),
+    ...createdAtRange(from, to),
+    ...userSearch(search),
+  };
+
+  const [subscriptions, total] = await Promise.all([
+    prisma.subscription.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: "desc" },
+      select: {
+        ...subscriptionSelect,
+        user: { select: userSummarySelect },
+      },
+    }),
+    prisma.subscription.count({ where }),
+  ]);
+
+  return { subscriptions, pagination: paginate(page, limit, total) };
+};
+
+export const getPayments = async ({
+  page,
+  limit,
+  status,
+  userId,
+  subscriptionId,
+  search,
+  from,
+  to,
+}: GetPaymentsQuery) => {
+  const where: Prisma.PaymentWhereInput = {
+    ...(status && { status }),
+    ...(userId && { userId }),
+    ...(subscriptionId && { subscriptionId }),
+    ...createdAtRange(from, to),
+    ...userSearch(search),
+  };
+
+  const [payments, total] = await Promise.all([
+    prisma.payment.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: "desc" },
+      select: {
+        ...paymentSelect,
+        user: { select: userSummarySelect },
+        subscription: { select: { id: true, status: true, planSnapshot: true } },
+      },
+    }),
+    prisma.payment.count({ where }),
+  ]);
+
+  return { payments, pagination: paginate(page, limit, total) };
 };

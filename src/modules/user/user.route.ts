@@ -3,6 +3,7 @@ import { Router } from "express";
 import {
   createUser,
   deleteUser,
+  getMe,
   getUserById,
   getUsers,
   resetDevice,
@@ -19,6 +20,9 @@ import {
 } from "./user.schema.js";
 
 const router = Router();
+
+// Current student profile (must be before admin-only middleware and /:id)
+router.get("/me", authMiddleware, allowRoles("STUDENT"), getMe);
 
 router.use(
   authMiddleware,
