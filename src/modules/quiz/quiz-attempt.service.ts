@@ -216,14 +216,26 @@ const finalizeAttempt = async (
       return tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId } });
     }
 
-    await Promise.all(
-      graded.map(({ id, isCorrect, marks }) =>
-        tx.quizAttemptAnswer.update({
-          where: { id },
-          data: { isCorrect, marks },
-        }),
-      ),
-    );
+    // Answers fall into at most 3 outcome groups (correct/wrong/skipped), so
+    // batch them with updateMany instead of one UPDATE per answer — per-row
+    // updates serialize on the tx connection and blow the 5s timeout.
+    const groups = new Map<
+      string,
+      { isCorrect: boolean | null; marks: number; ids: string[] }
+    >();
+    for (const { id, isCorrect, marks } of graded) {
+      const key = `${isCorrect}:${marks}`;
+      const group = groups.get(key) ?? { isCorrect, marks, ids: [] };
+      group.ids.push(id);
+      groups.set(key, group);
+    }
+
+    for (const { isCorrect, marks, ids } of groups.values()) {
+      await tx.quizAttemptAnswer.updateMany({
+        where: { id: { in: ids } },
+        data: { isCorrect, marks },
+      });
+    }
 
     return tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId } });
   });
