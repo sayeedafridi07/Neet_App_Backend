@@ -5,6 +5,7 @@ import { sendResponse } from "../../utils/response.js";
 import { AppError } from "../../utils/app-error.js";
 import { getDocumentKind } from "../../config/multer.js";
 import {
+  getAllMyAttemptsSchema,
   getQuizzesSchema,
   getQuestionsSchema,
   type BulkDeleteQuestionsData,
@@ -376,6 +377,21 @@ export const startQuiz = async (
       result.resumed ? "Quiz resumed successfully" : "Quiz started successfully",
       result,
     );
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getAllMyAttempts = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const query = getAllMyAttemptsSchema.parse(req.query);
+    const result = await attemptService.getAllMyAttempts(getUserId(req), query);
+
+    return sendResponse(res, 200, true, "Attempts retrieved successfully", result);
   } catch (error) {
     next(error);
   }

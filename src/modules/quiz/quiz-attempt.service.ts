@@ -7,7 +7,7 @@ import {
   QuizType,
 } from "../../generated/prisma/enums.js";
 
-import type { SaveAnswerData } from "./quiz.schema.js";
+import type { GetAllMyAttemptsQuery, SaveAnswerData } from "./quiz.schema.js";
 
 // Used when a quiz has no durationMinutes set (NEET pace: ~1 min/question)
 const DEFAULT_MINUTES_PER_QUESTION = 1;
@@ -677,4 +677,49 @@ export const getMyAttempts = async (quizId: string, userId: string) => {
     setNumber: attempt.setNumber,
     expiresAt: attempt.expiresAt,
   }));
+};
+
+export const getAllMyAttempts = async (
+  userId: string,
+  { page, limit, status, quizId, type }: GetAllMyAttemptsQuery,
+) => {
+  const where = {
+    userId,
+    ...(status ? { status } : {}),
+    ...(quizId ? { quizId } : {}),
+    ...(type ? { quiz: { type } } : {}),
+  };
+
+  const [attempts, total] = await prisma.$transaction([
+    prisma.quizAttempt.findMany({
+      where,
+      orderBy: { startedAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+      include: {
+        quiz: { select: { id: true, title: true, type: true } },
+      },
+    }),
+    prisma.quizAttempt.count({ where }),
+  ]);
+
+  return {
+    attempts: attempts.map((attempt) => {
+      const summary = formatSummary(attempt);
+      return {
+        ...summary,
+        // Keep the snapshot's marks/question counts; add the live title & type.
+        quiz: { ...summary.quiz, ...attempt.quiz },
+        setNumber: attempt.setNumber,
+        round: attempt.round,
+        expiresAt: attempt.expiresAt,
+      };
+    }),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
 };

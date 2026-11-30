@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { QuizType } from "../../generated/prisma/enums.js";
+import { QuizAttemptStatus, QuizType } from "../../generated/prisma/enums.js";
 import { formBoolean, formJson } from "../../utils/form.js";
 
 // Clients that build payloads dynamically tend to send null or "" for values
@@ -92,6 +92,16 @@ export const getQuizzesSchema = z.object({
 
   type: z.enum(QuizType).optional(),
 });
+
+export const getAllMyAttemptsSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  status: z.enum(QuizAttemptStatus).optional(),
+  quizId: z.uuid("Invalid quiz ID").optional(),
+  type: z.enum(QuizType).optional(),
+});
+
+export type GetAllMyAttemptsQuery = z.infer<typeof getAllMyAttemptsSchema>;
 
 /* -------------------------------------------------------------------------- */
 /* QUESTION                                                                   */

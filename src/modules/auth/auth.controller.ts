@@ -52,9 +52,9 @@ export const sendOtp = async (
   try {
     const { phone } = req.body;
 
-    await authService.sendOtp(phone);
+    const result = await authService.sendOtp(phone);
 
-    return sendResponse(res, 200, true, "OTP sent successfully");
+    return sendResponse(res, 200, true, "OTP sent successfully", result);
   } catch (error) {
     next(error);
   }
@@ -66,9 +66,9 @@ export const verifyOtp = async (
   next: NextFunction,
 ) => {
   try {
-    const { phone, otp } = req.body;
+    const { otp, reqId } = req.body;
     const deviceId = req.headers["x-device-id"] as string;
-    const result = await authService.verifyOtp(phone, otp, deviceId);
+    const result = await authService.verifyOtp(otp, deviceId, reqId);
 
     return sendResponse(res, 200, true, "OTP verified successfully", result);
   } catch (error) {

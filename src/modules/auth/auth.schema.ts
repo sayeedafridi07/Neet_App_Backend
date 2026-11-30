@@ -10,11 +10,11 @@ export const mobileSchema = z.object({
 });
 
 export const otpSchema = z.object({
-  phone: z.string().regex(/^[6-9]\d{9}$/, "Enter a valid mobile number"),
   otp: z
     .string()
     .length(6, { error: "OTP must be 6 digits" })
     .regex(/^\d{6}$/, { error: "OTP must contain only digits" }),
+  reqId: z.string().trim().min(1, { error: "reqId is required" }),
 });
 
 export const registerSchema = z.object({

@@ -10,6 +10,7 @@ import {
   getQuestionById,
   getQuestions,
   getQuizById,
+  getAllMyAttempts,
   getMyAttempts,
   getQuizResult,
   getQuizzes,
@@ -43,6 +44,7 @@ router.use(authMiddleware);
 
 // Student only: attempting a quiz
 router.get("/student", allowRoles("STUDENT"), getStudentQuizzes);
+router.get("/attempts", allowRoles("STUDENT"), getAllMyAttempts);
 router.post("/:quizId/start", allowRoles("STUDENT"), startQuiz);
 router.get("/:quizId/attempts", allowRoles("STUDENT"), getMyAttempts);
 router.patch(

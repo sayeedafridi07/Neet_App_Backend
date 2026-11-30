@@ -3,6 +3,7 @@ import { trackUserActivity } from "../../utils/activity.js";
 import { AppError } from "../../utils/app-error.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import * as msg91 from "../../utils/msg91.js";
 
 export const adminLogin = async (email: string, password: string) => {
   try {
@@ -76,32 +77,18 @@ export const logout = async (userId: string) => {
 };
 
 export const sendOtp = async (phone: string) => {
-  try {
-    if (process.env.NODE_ENV === "production") {
-      // await msg91.sendOtp(phone); // MSG91 verify API — 6-digit OTP
-    }
-    // dev mode: no real SMS sent, frontend uses 000000
-  } catch (error) {
-    throw error;
-  }
+  const reqId = await msg91.sendOtp(phone);
+  return { reqId };
 };
 
 export const verifyOtp = async (
-  phone: string,
   otp: string,
   deviceId: string,
+  reqId: string,
 ) => {
-  // OTP verification
-  if (process.env.NODE_ENV === "production") {
-    // const isValid = await msg91.verifyOtp(phone, otp);
-    // if (!isValid) {
-    //   throw new AppError(401, "Invalid OTP");
-    // }
-  } else {
-    if (otp !== "000000") {
-      throw new AppError(401, "Invalid OTP");
-    }
-  }
+  // throws 401 on invalid/expired OTP
+  const msg91Token = await msg91.verifyOtp(reqId, otp);
+  const phone = await msg91.verifyAccessToken(msg91Token);
 
   let user = await prisma.user.findUnique({
     where: { phone },
