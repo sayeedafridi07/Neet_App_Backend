@@ -153,6 +153,8 @@ export const createSubject = async (data: CreateSubjectData) => {
       name: data.name,
       slug,
       order,
+      questionsPerSet: data.questionsPerSet,
+      durationOptions: data.durationOptions,
     },
   });
 };

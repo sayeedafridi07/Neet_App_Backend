@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+const questionsPerSet = z.coerce
+  .number()
+  .int()
+  .min(1, "Questions per set must be at least 1")
+  .max(500, "Questions per set must be at most 500");
+
+const durationOptions = z
+  .array(z.coerce.number().int().min(1).max(600))
+  .min(1, "At least one duration option is required")
+  .max(10)
+  .transform((d) => [...new Set(d)].sort((a, b) => a - b));
+
 export const createSubjectSchema = z.object({
   name: z
     .string()
@@ -10,6 +22,8 @@ export const createSubjectSchema = z.object({
     .int()
     .min(1, "Order must be a positive integer")
     .optional(),
+  questionsPerSet: questionsPerSet.optional(),
+  durationOptions: durationOptions.optional(),
 });
 
 export const updateSubjectSchema = z
@@ -24,6 +38,8 @@ export const updateSubjectSchema = z
       .int()
       .min(1, "Order must be a positive integer")
       .optional(),
+    questionsPerSet: questionsPerSet.optional(),
+    durationOptions: durationOptions.optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one field is required",

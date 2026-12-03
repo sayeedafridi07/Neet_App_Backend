@@ -33,6 +33,7 @@ import {
   createQuestionSchema,
   createQuizSchema,
   saveAnswerSchema,
+  startQuizSchema,
   updateQuestionSchema,
   updateQuizSchema,
 } from "./quiz.schema.js";
@@ -45,7 +46,12 @@ router.use(authMiddleware);
 // Student only: attempting a quiz
 router.get("/student", allowRoles("STUDENT"), getStudentQuizzes);
 router.get("/attempts", allowRoles("STUDENT"), getAllMyAttempts);
-router.post("/:quizId/start", allowRoles("STUDENT"), startQuiz);
+router.post(
+  "/:quizId/start",
+  allowRoles("STUDENT"),
+  validate(startQuizSchema),
+  startQuiz,
+);
 router.get("/:quizId/attempts", allowRoles("STUDENT"), getMyAttempts);
 router.patch(
   "/attempts/:attemptId/answers",

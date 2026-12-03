@@ -384,6 +384,7 @@ export const startQuiz = async (
     const result = await attemptService.startQuiz(
       req.params.quizId,
       getUserId(req),
+      req.body,
     );
 
     return sendResponse(

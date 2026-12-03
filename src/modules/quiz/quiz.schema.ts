@@ -197,6 +197,12 @@ export const saveAnswerSchema = z.object({
   markedForReview: z.boolean().optional().default(false),
 });
 
+// Chapter practice only: one of the subject's durationOptions.
+// Test series ignore it and use the quiz's fixed duration.
+export const startQuizSchema = z.object({
+  durationMinutes: z.coerce.number().int().min(1).optional(),
+});
+
 /* -------------------------------------------------------------------------- */
 /* TYPES                                                                      */
 /* -------------------------------------------------------------------------- */
@@ -208,6 +214,8 @@ export type UpdateQuizData = z.infer<typeof updateQuizSchema>;
 export type CreateQuestionData = z.infer<typeof createQuestionSchema>;
 
 export type UpdateQuestionData = z.infer<typeof updateQuestionSchema>;
+
+export type StartQuizData = z.infer<typeof startQuizSchema>;
 
 export type SaveAnswerData = z.infer<typeof saveAnswerSchema>;
 

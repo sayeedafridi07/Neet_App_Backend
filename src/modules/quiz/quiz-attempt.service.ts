@@ -7,14 +7,35 @@ import {
   QuizType,
 } from "../../generated/prisma/enums.js";
 
-import type { GetAllMyAttemptsQuery, SaveAnswerData } from "./quiz.schema.js";
+import type {
+  GetAllMyAttemptsQuery,
+  SaveAnswerData,
+  StartQuizData,
+} from "./quiz.schema.js";
 
-// Used when a quiz has no durationMinutes set (NEET pace: ~1 min/question)
+// Used when a test series has no durationMinutes set (NEET pace: ~1 min/question)
 const DEFAULT_MINUTES_PER_QUESTION = 1;
 
-// Large quizzes are split into sets of this many questions (by question order).
-// The last set holds the remainder, e.g. 84 questions -> sets of 50 and 34.
-export const QUESTIONS_PER_SET = 50;
+// Chapter quizzes are split into sets of subject.questionsPerSet questions (by
+// question order); the last set holds the remainder, e.g. 84 at 45 -> 45 + 39.
+// Test series are a single set of all questions. This is the fallback for a
+// chapter quiz without a chapter.
+const DEFAULT_QUESTIONS_PER_SET = 45;
+
+type SetConfig = {
+  type: QuizType;
+  chapter: { subject: { questionsPerSet: number } } | null;
+};
+
+const getSetSize = (quiz: SetConfig) =>
+  quiz.type === QuizType.TEST_SERIES
+    ? Infinity
+    : (quiz.chapter?.subject.questionsPerSet ?? DEFAULT_QUESTIONS_PER_SET);
+
+const setConfigSelect = {
+  type: true,
+  chapter: { select: { subject: { select: { questionsPerSet: true } } } },
+} as const;
 
 
 type SnapshotOption = {
@@ -260,14 +281,13 @@ const getOwnAttempt = async (attemptId: string, userId: string) => {
 /* START / RESUME                                                             */
 /* -------------------------------------------------------------------------- */
 
-const getTotalSets = (totalQuestions: number) =>
-  Math.ceil(totalQuestions / QUESTIONS_PER_SET);
+const getTotalSets = (totalQuestions: number, setSize: number) =>
+  totalQuestions === 0 ? 0 : Math.ceil(totalQuestions / Math.min(setSize, totalQuestions));
 
-const getSetQuestions = <T>(questions: T[], setNumber: number) =>
-  questions.slice(
-    (setNumber - 1) * QUESTIONS_PER_SET,
-    setNumber * QUESTIONS_PER_SET,
-  );
+const getSetQuestions = <T>(questions: T[], setNumber: number, setSize: number) =>
+  setSize === Infinity
+    ? questions
+    : questions.slice((setNumber - 1) * setSize, setNumber * setSize);
 
 const percentage = (part: number, total: number) =>
   total === 0 ? 0 : Math.round((part / total) * 100);
@@ -309,11 +329,15 @@ export const getCompletedQuestionIds = async (quizIds: string[], userId: string)
 };
 
 // First set that still has questions not covered in this round; null = 100%
-const pickNextSet = (questionIds: string[], completedIds: Set<string>) => {
-  const totalSets = getTotalSets(questionIds.length);
+const pickNextSet = (
+  questionIds: string[],
+  completedIds: Set<string>,
+  setSize: number,
+) => {
+  const totalSets = getTotalSets(questionIds.length, setSize);
 
   for (let setNumber = 1; setNumber <= totalSets; setNumber++) {
-    const ids = getSetQuestions(questionIds, setNumber);
+    const ids = getSetQuestions(questionIds, setNumber, setSize);
 
     if (ids.some((id) => !completedIds.has(id))) return setNumber;
   }
@@ -321,16 +345,60 @@ const pickNextSet = (questionIds: string[], completedIds: Set<string>) => {
   return null;
 };
 
+// Test series: the admin-set duration. Chapter practice: the duration the
+// student picked, which must be one of the subject's options (first by default).
+const resolveDuration = (
+  quiz: {
+    type: QuizType;
+    durationMinutes: number | null;
+    chapter: { subject: { durationOptions: number[] } } | null;
+  },
+  questionCount: number,
+  data: StartQuizData,
+) => {
+  if (quiz.type === QuizType.TEST_SERIES) {
+    return quiz.durationMinutes ?? questionCount * DEFAULT_MINUTES_PER_QUESTION;
+  }
+
+  const options = quiz.chapter?.subject.durationOptions ?? [];
+
+  if (options.length === 0) {
+    return questionCount * DEFAULT_MINUTES_PER_QUESTION;
+  }
+
+  if (data.durationMinutes === undefined) return options[0]!;
+
+  if (!options.includes(data.durationMinutes)) {
+    throw new AppError(
+      400,
+      `Duration must be one of: ${options.join(", ")} minutes`,
+    );
+  }
+
+  return data.durationMinutes;
+};
+
 /* -------------------------------------------------------------------------- */
 /* START                                                                      */
 /* -------------------------------------------------------------------------- */
 
-// Serves the quiz one set (QUESTIONS_PER_SET questions) at a time: resumes the
-// running attempt, otherwise starts the next set the student hasn't finished.
-export const startQuiz = async (quizId: string, userId: string) => {
+// Serves a chapter quiz one set (subject.questionsPerSet questions) at a time
+// with a student-picked duration from subject.durationOptions; a test series is
+// served whole with its fixed duration. Resumes the running attempt, otherwise
+// starts the next set the student hasn't finished.
+export const startQuiz = async (
+  quizId: string,
+  userId: string,
+  data: StartQuizData = {},
+) => {
   const quiz = await prisma.quiz.findUnique({
     where: { id: quizId },
     include: {
+      chapter: {
+        select: {
+          subject: { select: { questionsPerSet: true, durationOptions: true } },
+        },
+      },
       questions: {
         where: { isActive: true },
         orderBy: { order: "asc" },
@@ -361,7 +429,7 @@ export const startQuiz = async (quizId: string, userId: string) => {
     throw new AppError(400, "Quiz has no active questions");
   }
 
-  const totalSets = getTotalSets(quiz.questions.length);
+  const setSize = getSetSize(quiz);
   const [completedIds, rounds] = await Promise.all([
     getCompletedQuestionIds([quizId], userId),
     getCurrentRounds([quizId], userId),
@@ -371,6 +439,7 @@ export const startQuiz = async (quizId: string, userId: string) => {
   let setNumber = pickNextSet(
     quiz.questions.map((q) => q.id),
     completedIds,
+    setSize,
   );
 
   // Everything covered (100%): reset progress by starting a new round at set 1
@@ -379,13 +448,8 @@ export const startQuiz = async (quizId: string, userId: string) => {
     setNumber = 1;
   }
 
-  const questions = getSetQuestions(quiz.questions, setNumber);
-
-  // A quiz-level duration only fits when the whole quiz is a single set
-  const durationMinutes =
-    totalSets === 1 && quiz.durationMinutes
-      ? quiz.durationMinutes
-      : questions.length * DEFAULT_MINUTES_PER_QUESTION;
+  const questions = getSetQuestions(quiz.questions, setNumber, setSize);
+  const durationMinutes = resolveDuration(quiz, questions.length, data);
 
   const snapshot: AttemptSnapshot = {
     quiz: {
@@ -424,6 +488,7 @@ export const startQuiz = async (quizId: string, userId: string) => {
       quizId,
       userId,
       startedAt,
+      durationMinutes,
       expiresAt,
       setNumber,
       round,
@@ -472,13 +537,14 @@ export const getActiveQuestionIds = async (quizIds: string[]) => {
 export const calculateQuizProgress = (
   ids: string[],
   completedIds: Set<string>,
+  setSize: number,
 ): QuizProgress => {
-  const totalSets = getTotalSets(ids.length);
+  const totalSets = getTotalSets(ids.length, setSize);
   const completedQuestions = ids.filter((id) => completedIds.has(id)).length;
   let completedSets = 0;
 
   for (let setNumber = 1; setNumber <= totalSets; setNumber++) {
-    const setIds = getSetQuestions(ids, setNumber);
+    const setIds = getSetQuestions(ids, setNumber, setSize);
     if (setIds.every((id) => completedIds.has(id))) completedSets++;
   }
 
@@ -497,13 +563,22 @@ export const getQuizzesProgress = async (quizIds: string[], userId: string) => {
   const progress = new Map<string, QuizProgress>();
   if (quizIds.length === 0) return progress;
 
-  const [byQuiz, completedIds] = await Promise.all([
+  const [byQuiz, completedIds, quizzes] = await Promise.all([
     getActiveQuestionIds(quizIds),
     getCompletedQuestionIds(quizIds, userId),
+    prisma.quiz.findMany({
+      where: { id: { in: quizIds } },
+      select: { id: true, ...setConfigSelect },
+    }),
   ]);
 
+  const setSizes = new Map(quizzes.map((q) => [q.id, getSetSize(q)]));
+
   for (const [quizId, ids] of byQuiz) {
-    progress.set(quizId, calculateQuizProgress(ids, completedIds));
+    progress.set(
+      quizId,
+      calculateQuizProgress(ids, completedIds, setSizes.get(quizId) ?? DEFAULT_QUESTIONS_PER_SET),
+    );
   }
 
   return progress;
@@ -704,6 +779,7 @@ export const getMyAttempts = async (quizId: string, userId: string) => {
     ...formatSummary(attempt),
     attemptNumber: attempts.length - index,
     setNumber: attempt.setNumber,
+    durationMinutes: attempt.durationMinutes,
     expiresAt: attempt.expiresAt,
   }));
 };
@@ -741,6 +817,7 @@ export const getAllMyAttempts = async (
         quiz: { ...summary.quiz, ...attempt.quiz },
         setNumber: attempt.setNumber,
         round: attempt.round,
+        durationMinutes: attempt.durationMinutes,
         expiresAt: attempt.expiresAt,
       };
     }),

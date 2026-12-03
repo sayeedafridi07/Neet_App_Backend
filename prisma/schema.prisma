@@ -74,6 +74,11 @@ model Subject {
   name      String
   slug      String   @unique
   order     Int      @default(0)
+
+  // Chapter practice: questions per set and the durations a student can pick
+  questionsPerSet Int   @default(45)
+  durationOptions Int[] @default([60, 80])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -264,8 +269,9 @@ model QuizAttempt {
 
   status QuizAttemptStatus @default(IN_PROGRESS)
 
-  startedAt   DateTime @default(now())
-  expiresAt   DateTime
+  startedAt       DateTime @default(now())
+  durationMinutes Int
+  expiresAt       DateTime
   submittedAt DateTime?
 
   score          Decimal?
@@ -277,7 +283,7 @@ model QuizAttempt {
   // This protects historical attempts from later admin edits.
   questionsSnapshot Json
 
-  // Set (chunk of 50 questions) this attempt covers; null = the full quiz
+  // Set (chunk of subject.questionsPerSet questions) this attempt covers; null = the full quiz
   setNumber Int?
 
   // Progress round: when a student completes 100% and starts again, a new
