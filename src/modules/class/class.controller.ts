@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as classService from "./class.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { getClassSchema } from "./class.schema.js";
 
 export const getClasses = async (
@@ -9,7 +9,13 @@ export const getClasses = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search } = getClassSchema.parse(req.query);
+    const query = getClassSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search } = query.data;
 
     const result = await classService.getClasses(page, limit, search);
 

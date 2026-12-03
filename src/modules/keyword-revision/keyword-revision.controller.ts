@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as keywordRevisionService from "./keyword-revision.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import {
   getKeywordRevisionsSchema,
   getStudentKeywordRevisionsSchema,
@@ -23,8 +23,13 @@ export const getKeywordRevisions = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search, chapterId, classId, subjectId } =
-      getKeywordRevisionsSchema.parse(req.query);
+    const query = getKeywordRevisionsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search, chapterId, classId, subjectId } = query.data;
 
     // Students only see active keyword revisions; admins see everything
     const isActive = req.auth?.type === "STUDENT" ? true : undefined;
@@ -145,9 +150,13 @@ export const getStudentKeywordRevisions = async (
   next: NextFunction,
 ) => {
   try {
-    const { classId, subjectId } = getStudentKeywordRevisionsSchema.parse(
-      req.query,
-    );
+    const query = getStudentKeywordRevisionsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { classId, subjectId } = query.data;
 
     const chapters = await keywordRevisionService.getStudentKeywordRevisions(
       classId,
@@ -180,7 +189,13 @@ export const importKeywordRevisions = async (
       throw new AppError(415, "Only .xlsx files are supported");
     }
 
-    const { chapterId } = importKeywordRevisionsSchema.parse(req.body);
+    const body = importKeywordRevisionsSchema.safeParse(req.body);
+
+    if (!body.success) {
+      return sendValidationError(res, body.error);
+    }
+
+    const { chapterId } = body.data;
 
     const result = await keywordRevisionService.importKeywordRevisions(
       chapterId,

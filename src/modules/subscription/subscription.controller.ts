@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as subscriptionService from "./subscription.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import {
   getMyPaymentsSchema,
   getMySubscriptionsSchema,
@@ -19,11 +19,16 @@ export const getSubscriptionPlans = async (
   next: NextFunction,
 ) => {
   try {
-    const query = getSubscriptionPlansSchema.parse(req.query);
-    const { page, limit, search } = query;
+    const query = getSubscriptionPlansSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search, isActive: isActiveFilter } = query.data;
 
     // Students only see active plans; admins can filter freely
-    const isActive = req.auth?.type === "STUDENT" ? true : query.isActive;
+    const isActive = req.auth?.type === "STUDENT" ? true : isActiveFilter;
 
     const result = await subscriptionService.getSubscriptionPlans(page, limit, search, isActive);
 
@@ -146,10 +151,13 @@ export const getMySubscription = async (req: Request, res: Response, next: NextF
 
 export const getMySubscriptions = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await subscriptionService.getMySubscriptions(
-      req.user!.id,
-      getMySubscriptionsSchema.parse(req.query),
-    );
+    const query = getMySubscriptionsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const result = await subscriptionService.getMySubscriptions(req.user!.id, query.data);
 
     return sendResponse(res, 200, true, "Subscription history retrieved successfully", result);
   } catch (error) {
@@ -159,7 +167,13 @@ export const getMySubscriptions = async (req: Request, res: Response, next: Next
 
 export const getMyPayments = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await subscriptionService.getMyPayments(req.user!.id, getMyPaymentsSchema.parse(req.query));
+    const query = getMyPaymentsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const result = await subscriptionService.getMyPayments(req.user!.id, query.data);
 
     return sendResponse(res, 200, true, "Payments retrieved successfully", result);
   } catch (error) {
@@ -169,7 +183,13 @@ export const getMyPayments = async (req: Request, res: Response, next: NextFunct
 
 export const getSubscriptions = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await subscriptionService.getSubscriptions(getSubscriptionsSchema.parse(req.query));
+    const query = getSubscriptionsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const result = await subscriptionService.getSubscriptions(query.data);
 
     return sendResponse(res, 200, true, "Subscriptions retrieved successfully", result);
   } catch (error) {
@@ -179,7 +199,13 @@ export const getSubscriptions = async (req: Request, res: Response, next: NextFu
 
 export const getPayments = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await subscriptionService.getPayments(getPaymentsSchema.parse(req.query));
+    const query = getPaymentsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const result = await subscriptionService.getPayments(query.data);
 
     return sendResponse(res, 200, true, "Payments retrieved successfully", result);
   } catch (error) {

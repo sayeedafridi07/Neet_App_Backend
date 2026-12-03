@@ -287,7 +287,7 @@ const getCurrentRounds = async (quizIds: string[], userId: string) => {
 // question that was part of a finished set (submitted / auto-submitted /
 // expired), answered or skipped. Tracked per question so newly added
 // questions show up as not done yet.
-const getCompletedQuestionIds = async (quizIds: string[], userId: string) => {
+export const getCompletedQuestionIds = async (quizIds: string[], userId: string) => {
   const rounds = await getCurrentRounds(quizIds, userId);
 
   const rows = await prisma.quizAttemptAnswer.findMany({
@@ -452,41 +452,58 @@ export type QuizProgress = {
   completedSets: number;
 };
 
+// Active question ids per quiz, in question order (the order sets are sliced in)
+export const getActiveQuestionIds = async (quizIds: string[]) => {
+  const byQuiz = new Map<string, string[]>(quizIds.map((id) => [id, []]));
+  if (quizIds.length === 0) return byQuiz;
+
+  const questions = await prisma.question.findMany({
+    where: { quizId: { in: quizIds }, isActive: true },
+    orderBy: { order: "asc" },
+    select: { id: true, quizId: true },
+  });
+
+  for (const q of questions) byQuiz.get(q.quizId)!.push(q.id);
+
+  return byQuiz;
+};
+
+// Progress of one quiz from its active question ids and the covered ids
+export const calculateQuizProgress = (
+  ids: string[],
+  completedIds: Set<string>,
+): QuizProgress => {
+  const totalSets = getTotalSets(ids.length);
+  const completedQuestions = ids.filter((id) => completedIds.has(id)).length;
+  let completedSets = 0;
+
+  for (let setNumber = 1; setNumber <= totalSets; setNumber++) {
+    const setIds = getSetQuestions(ids, setNumber);
+    if (setIds.every((id) => completedIds.has(id))) completedSets++;
+  }
+
+  return {
+    totalQuestions: ids.length,
+    completedQuestions,
+    completionPercentage: percentage(completedQuestions, ids.length),
+    totalSets,
+    completedSets,
+  };
+};
+
 // Completion for many quizzes at once (used by the student quiz list):
 // covered questions / total active questions
 export const getQuizzesProgress = async (quizIds: string[], userId: string) => {
   const progress = new Map<string, QuizProgress>();
   if (quizIds.length === 0) return progress;
 
-  const [questions, completedIds] = await Promise.all([
-    prisma.question.findMany({
-      where: { quizId: { in: quizIds }, isActive: true },
-      orderBy: { order: "asc" },
-      select: { id: true, quizId: true },
-    }),
+  const [byQuiz, completedIds] = await Promise.all([
+    getActiveQuestionIds(quizIds),
     getCompletedQuestionIds(quizIds, userId),
   ]);
 
-  const byQuiz = new Map<string, string[]>(quizIds.map((id) => [id, []]));
-  for (const q of questions) byQuiz.get(q.quizId)!.push(q.id);
-
   for (const [quizId, ids] of byQuiz) {
-    const totalSets = getTotalSets(ids.length);
-    const completedQuestions = ids.filter((id) => completedIds.has(id)).length;
-    let completedSets = 0;
-
-    for (let setNumber = 1; setNumber <= totalSets; setNumber++) {
-      const setIds = getSetQuestions(ids, setNumber);
-      if (setIds.every((id) => completedIds.has(id))) completedSets++;
-    }
-
-    progress.set(quizId, {
-      totalQuestions: ids.length,
-      completedQuestions,
-      completionPercentage: percentage(completedQuestions, ids.length),
-      totalSets,
-      completedSets,
-    });
+    progress.set(quizId, calculateQuizProgress(ids, completedIds));
   }
 
   return progress;

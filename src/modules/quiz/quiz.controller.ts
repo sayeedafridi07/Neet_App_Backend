@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import * as quizService from "./quiz.service.js";
 import * as attemptService from "./quiz-attempt.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { AppError } from "../../utils/app-error.js";
 import { getDocumentKind } from "../../config/multer.js";
 import {
@@ -35,8 +35,13 @@ export const getQuizzes = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search, chapterId, classId, subjectId, type } =
-      getQuizzesSchema.parse(req.query);
+    const query = getQuizzesSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search, chapterId, classId, subjectId, type } = query.data;
 
     // Students only see active quizzes; admins see everything
     const isActive = isStudent(req) ? true : undefined;
@@ -71,8 +76,13 @@ export const getStudentQuizzes = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search, chapterId, classId, subjectId, type } =
-      getQuizzesSchema.parse(req.query);
+    const query = getQuizzesSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search, chapterId, classId, subjectId, type } = query.data;
 
     const result = await quizService.getQuizzes(
       page,
@@ -164,7 +174,13 @@ export const getQuestions = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search } = getQuestionsSchema.parse(req.query);
+    const query = getQuestionsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search } = query.data;
 
     // Students only see active questions; admins see everything
     const isActive = isStudent(req) ? true : undefined;
@@ -388,8 +404,13 @@ export const getAllMyAttempts = async (
   next: NextFunction,
 ) => {
   try {
-    const query = getAllMyAttemptsSchema.parse(req.query);
-    const result = await attemptService.getAllMyAttempts(getUserId(req), query);
+    const query = getAllMyAttemptsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const result = await attemptService.getAllMyAttempts(getUserId(req), query.data);
 
     return sendResponse(res, 200, true, "Attempts retrieved successfully", result);
   } catch (error) {

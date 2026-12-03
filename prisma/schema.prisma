@@ -293,6 +293,10 @@ model QuizAttempt {
   @@index([userId, quizId, setNumber])
   @@index([status])
   @@index([expiresAt])
+
+  // Student performance analytics: every analytics query filters on the
+  // student's finalized attempts within a submittedAt range
+  @@index([userId, status, submittedAt])
 }
 
 enum QuizAnswerStatus {

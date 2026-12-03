@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as chapterService from "./chapter.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { getChapterSchema } from "./chapter.schema.js";
 
 export const getChapters = async (
@@ -9,7 +9,13 @@ export const getChapters = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search, classId, subjectId } = getChapterSchema.parse(req.query);
+    const query = getChapterSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search, classId, subjectId } = query.data;
 
     const result = await chapterService.getChapters(page, limit, search, classId, subjectId);
 

@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as adminService from "./admin.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { getAdminsSchema } from "./admin.schema.js";
 
 export const getAdmins = async (
@@ -9,7 +9,13 @@ export const getAdmins = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search } = getAdminsSchema.parse(req.query);
+    const query = getAdminsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search } = query.data;
 
     const result = await adminService.getAdmins(page, limit, search);
 

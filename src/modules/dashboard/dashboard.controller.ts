@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as dashboardService from "./dashboard.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { activeUsersQuerySchema, userTrendsQuerySchema } from "./dashboard.schema.js";
 
 export const getOverview = async (_req: Request, res: Response, next: NextFunction) => {
@@ -14,7 +14,13 @@ export const getOverview = async (_req: Request, res: Response, next: NextFuncti
 
 export const getUserTrends = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { year } = userTrendsQuerySchema.parse(req.query);
+    const query = userTrendsQuerySchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { year } = query.data;
     const result = await dashboardService.getUserTrends(year);
     return sendResponse(res, 200, true, "User trends retrieved successfully", result);
   } catch (error) {
@@ -24,7 +30,13 @@ export const getUserTrends = async (req: Request, res: Response, next: NextFunct
 
 export const getActiveUsers = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { days, inactiveAfterDays } = activeUsersQuerySchema.parse(req.query);
+    const query = activeUsersQuerySchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { days, inactiveAfterDays } = query.data;
     const result = await dashboardService.getActiveUsers(days, inactiveAfterDays);
     return sendResponse(res, 200, true, "Active users retrieved successfully", result);
   } catch (error) {

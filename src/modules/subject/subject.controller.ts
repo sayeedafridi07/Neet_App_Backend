@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as subjectService from "./subject.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { getSubjectsSchema } from "./subject.schema.js";
 
 export const getSubjects = async (
@@ -9,7 +9,13 @@ export const getSubjects = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search } = getSubjectsSchema.parse(req.query);
+    const query = getSubjectsSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search } = query.data;
 
     const result = await subjectService.getSubjects(
       page,

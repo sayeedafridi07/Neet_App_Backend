@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as audioLectureService from "./audio-lecture.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { getAudioLecturesSchema } from "./audio-lecture.schema.js";
 import {
   AUDIO_FIELD_NAME,
@@ -15,8 +15,13 @@ export const getAudioLectures = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search, chapterId, classId, subjectId } =
-      getAudioLecturesSchema.parse(req.query);
+    const query = getAudioLecturesSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search, chapterId, classId, subjectId } = query.data;
 
     // Students only see active lectures; admins see everything
     const isActive = req.auth?.type === "STUDENT" ? true : undefined;

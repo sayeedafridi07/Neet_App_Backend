@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as userService from "./user.service.js";
-import { sendResponse } from "../../utils/response.js";
+import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { getUsersSchema } from "./user.schema.js";
 
 // export const getUsers = async (
@@ -46,7 +46,13 @@ export const getUsers = async (
   next: NextFunction,
 ) => {
   try {
-    const { page, limit, search } = getUsersSchema.parse(req.query);
+    const query = getUsersSchema.safeParse(req.query);
+
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
+
+    const { page, limit, search } = query.data;
 
     const result = await userService.getUsers(page, limit, search);
 

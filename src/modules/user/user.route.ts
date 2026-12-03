@@ -14,20 +14,14 @@ import {
 import { authMiddleware } from "../../middlewares/auth.middleware.js";
 import { allowRoles } from "../../middlewares/allow-role.middleware.js";
 import { validate } from "../../middlewares/validate.middleware.js";
-import {
-  createUserSchema,
-  updateUserSchema
-} from "./user.schema.js";
+import { createUserSchema, updateUserSchema } from "./user.schema.js";
 
 const router = Router();
 
 // Current student profile (must be before admin-only middleware and /:id)
 router.get("/me", authMiddleware, allowRoles("STUDENT"), getMe);
 
-router.use(
-  authMiddleware,
-  allowRoles("ADMIN", "SUPER_ADMIN"),
-);
+router.use(authMiddleware, allowRoles("ADMIN", "SUPER_ADMIN"));
 
 router.get("/", getUsers);
 router.get("/:id", getUserById);
