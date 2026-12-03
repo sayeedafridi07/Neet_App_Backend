@@ -33,80 +33,80 @@ export const getOverview = async (
   }
 };
 
-// export const getSubjectAnalytics = async (
-//   req: Request,
-//   res: Response,
-//   next: NextFunction,
-// ) => {
-//   try {
-//     const query = analyticsQuerySchema.safeParse(req.query);
+export const getSubjectAnalytics = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const query = analyticsQuerySchema.safeParse(req.query);
 
-//     if (!query.success) {
-//       return sendValidationError(res, query.error);
-//     }
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
 
-//     const result = await analyticsService.getSubjectAnalytics(req.auth!.userId, query.data);
+    const result = await analyticsService.getSubjectAnalytics(req.auth!.userId, query.data);
 
-//     return sendResponse(
-//       res,
-//       200,
-//       true,
-//       "Subject analytics retrieved successfully",
-//       result,
-//     );
-//   } catch (error) {
-//     next(error);
-//   }
-// };
+    return sendResponse(
+      res,
+      200,
+      true,
+      "Subject analytics retrieved successfully",
+      result,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
 
-// export const getChapterAnalytics = async (
-//   req: Request,
-//   res: Response,
-//   next: NextFunction,
-// ) => {
-//   try {
-//     const query = chapterAnalyticsQuerySchema.safeParse(req.query);
+export const getChapterAnalytics = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const query = chapterAnalyticsQuerySchema.safeParse(req.query);
 
-//     if (!query.success) {
-//       return sendValidationError(res, query.error);
-//     }
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
 
-//     const result = await analyticsService.getChapterAnalytics(req.auth!.userId, query.data);
+    const result = await analyticsService.getChapterAnalytics(req.auth!.userId, query.data);
 
-//     return sendResponse(
-//       res,
-//       200,
-//       true,
-//       "Chapter analytics retrieved successfully",
-//       result,
-//     );
-//   } catch (error) {
-//     next(error);
-//   }
-// };
+    return sendResponse(
+      res,
+      200,
+      true,
+      "Chapter analytics retrieved successfully",
+      result,
+    );
+  } catch (error) {
+    next(error);
+  }
+};
 
-// export const getTrends = async (
-//   req: Request,
-//   res: Response,
-//   next: NextFunction,
-// ) => {
-//   try {
-//     const query = trendsQuerySchema.safeParse(req.query);
+export const getTrends = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const query = trendsQuerySchema.safeParse(req.query);
 
-//     if (!query.success) {
-//       return sendValidationError(res, query.error);
-//     }
+    if (!query.success) {
+      return sendValidationError(res, query.error);
+    }
 
-//     const result = await analyticsService.getTrends(req.auth!.userId, query.data);
+    const result = await analyticsService.getTrends(req.auth!.userId, query.data);
 
-//     return sendResponse(
-//       res,
-//       200,
-//       true,
-//       "Performance trends retrieved successfully",
-//       result,
-//     );
-//   } catch (error) {
-//     next(error);
-//   }
-// };
+    return sendResponse(
+      res,
+      200,
+      true,
+      "Performance trends retrieved successfully",
+      result,
+    );
+  } catch (error) {
+    next(error);
+  }
+};

@@ -1,21 +1,18 @@
 import { Router } from "express";
 
 import {
-  getChapterAnalytics,
   getOverview,
   getSubjectAnalytics,
+  getChapterAnalytics,
   getTrends,
 } from "./analytics.controller.js";
 
-import { authMiddleware } from "../../middlewares/auth.middleware.js";
 import { allowRoles } from "../../middlewares/allow-role.middleware.js";
+import { authMiddleware } from "../../middlewares/auth.middleware.js";
 
 const router = Router();
 
-router.use(
-  authMiddleware,
-  allowRoles("STUDENT"),
-);
+router.use(authMiddleware, allowRoles("STUDENT"));
 
 router.get("/overview", getOverview);
 router.get("/subjects", getSubjectAnalytics);
