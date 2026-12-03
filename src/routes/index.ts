@@ -12,6 +12,7 @@ import quizRoutes from "../modules/quiz/quiz.route.js";
 import subscriptionRoutes from "../modules/subscription/subscription.routes.js";
 import dashboardRoutes from "../modules/dashboard/dashboard.route.js";
 import analyticsRoutes from "../modules/analytics/analytics.route.js";
+import supportRoutes from "../modules/support/support.route.js";
 
 const router = Router();
 
@@ -27,5 +28,6 @@ router.use("/quizzes", quizRoutes);
 router.use("/subscriptions", subscriptionRoutes);
 router.use("/dashboard", dashboardRoutes);
 router.use("/analytics", analyticsRoutes);
+router.use("/support", supportRoutes);
 
 export default router;

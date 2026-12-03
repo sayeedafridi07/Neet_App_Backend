@@ -32,6 +32,7 @@ model User {
   subscriptions Subscription[]
   payments      Payment[]
   dailyActivity UserDailyActivity[]
+  supportTickets SupportTicket[]
 
   @@index([createdAt])
   @@index([lastActiveAt])
@@ -458,4 +459,34 @@ model Payment {
   @@index([userId])
   @@index([subscriptionId])
   @@index([status])
+}
+model SupportTicket {
+  id         String          @id @default(uuid())
+  userId     String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   SupportCategory
+  message    String
+  status     SupportStatus   @default(OPEN)
+  adminReply String?
+  repliedAt  DateTime?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+enum SupportCategory {
+  TECHNICAL
+  PAYMENT
+  CONTENT
+  ACCOUNT
+  FEEDBACK
+  OTHER
+}
+
+enum SupportStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
 }
