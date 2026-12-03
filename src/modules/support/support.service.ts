@@ -1,3 +1,4 @@
+import type { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../../config/prisma.js";
 import { AppError } from "../../utils/app-error.js";
 import type {
@@ -31,12 +32,16 @@ export const getTickets = async ({
   limit,
   category,
   status,
+  search,
 }: GetTicketsQuery) => {
   const skip = (page - 1) * limit;
 
-  const where = {
+  const where: Prisma.SupportTicketWhereInput = {
     category,
     status,
+    ...(search && {
+      id: { contains: search, mode: "insensitive" },
+    }),
   };
 
   const [tickets, total] = await Promise.all([

@@ -37,6 +37,7 @@ export const getTicketsSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   category: z.enum(categories).optional(),
   status: z.enum(statuses).optional(),
+  search: z.string().trim().min(1).max(36).optional(),
 });
 
 export type CreateTicketData = z.infer<typeof createTicketSchema>;
