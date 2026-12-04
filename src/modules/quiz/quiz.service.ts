@@ -51,6 +51,10 @@ const quizInclude = {
       id: true,
       name: true,
       slug: true,
+      // Chapter practice: the student picks one of these before starting
+      subject: {
+        select: { questionsPerSet: true, durationOptions: true },
+      },
     },
   },
   _count: {

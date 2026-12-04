@@ -34,7 +34,7 @@ export const updateTicketSchema = z.object({
 
 export const getTicketsSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.coerce.number().int().min(1).max(500).default(20),
   category: z.enum(categories).optional(),
   status: z.enum(statuses).optional(),
   search: z.string().trim().min(1).max(36).optional(),
