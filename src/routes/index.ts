@@ -13,6 +13,7 @@ import subscriptionRoutes from "../modules/subscription/subscription.routes.js";
 import dashboardRoutes from "../modules/dashboard/dashboard.route.js";
 import analyticsRoutes from "../modules/analytics/analytics.route.js";
 import supportRoutes from "../modules/support/support.route.js";
+import notificationRoutes from "../modules/notification/notification.route.js";
 
 const router = Router();
 
@@ -29,5 +30,6 @@ router.use("/subscriptions", subscriptionRoutes);
 router.use("/dashboard", dashboardRoutes);
 router.use("/analytics", analyticsRoutes);
 router.use("/support", supportRoutes);
+router.use("/notifications", notificationRoutes);
 
 export default router;

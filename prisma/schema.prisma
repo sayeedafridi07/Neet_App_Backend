@@ -13,26 +13,28 @@ datasource db {
 }
 
 model User {
-  id              String   @id @default(uuid())
-  phone           String   @unique
+  id              String    @id @default(uuid())
+  phone           String    @unique
   name            String?
   targetYear      Int?
   city            String?
   schoolName      String?
-  profileComplete Boolean  @default(false)
-  isActive        Boolean  @default(true)
+  profileComplete Boolean   @default(false)
+  isActive        Boolean   @default(true)
   deviceId        String?
-  fcmToken        String?
+  fcmToken        String?   @unique
   accessToken     String?
   lastActiveAt    DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  quizAttempts  QuizAttempt[]
-  subscriptions Subscription[]
-  payments      Payment[]
-  dailyActivity UserDailyActivity[]
-  supportTickets SupportTicket[]
+  quizAttempts      QuizAttempt[]
+  subscriptions     Subscription[]
+  payments          Payment[]
+  dailyActivity     UserDailyActivity[]
+  supportTickets    SupportTicket[]
+  notifications     Notification[]
+  notificationReads NotificationRead[]
 
   @@index([createdAt])
   @@index([lastActiveAt])
@@ -70,10 +72,10 @@ enum AdminRole {
 }
 
 model Subject {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique
-  order     Int      @default(0)
+  id    String @id @default(uuid())
+  name  String
+  slug  String @unique
+  order Int    @default(0)
 
   // Chapter practice: questions per set and the durations a student can pick
   questionsPerSet Int   @default(45)
@@ -86,12 +88,12 @@ model Subject {
 }
 
 model AcademicClass {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique
-  order     Int      @default(0)
+  id    String @id @default(uuid())
+  name  String
+  slug  String @unique
+  order Int    @default(0)
 
-  isPremium Boolean  @default(false)
+  isPremium Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -100,10 +102,10 @@ model AcademicClass {
 }
 
 model Chapter {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String
-  order     Int
+  id    String @id @default(uuid())
+  name  String
+  slug  String
+  order Int
 
   classId String
   class   AcademicClass @relation(fields: [classId], references: [id])
@@ -175,7 +177,7 @@ enum QuizType {
 }
 
 model Quiz {
-  id          String   @id @default(uuid())
+  id          String  @id @default(uuid())
   title       String
   description String?
 
@@ -208,7 +210,7 @@ model Question {
   id String @id @default(uuid())
 
   quizId String
-  quiz   Quiz @relation(fields: [quizId], references: [id])
+  quiz   Quiz   @relation(fields: [quizId], references: [id])
 
   question     String
   // sha256 of the normalised question text, used to reject duplicates in a quiz
@@ -262,22 +264,22 @@ model QuizAttempt {
   id String @id @default(uuid())
 
   quizId String
-  quiz   Quiz @relation(fields: [quizId], references: [id], onDelete: Restrict)
+  quiz   Quiz   @relation(fields: [quizId], references: [id], onDelete: Restrict)
 
   userId String
-  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   status QuizAttemptStatus @default(IN_PROGRESS)
 
-  startedAt       DateTime @default(now())
+  startedAt       DateTime  @default(now())
   durationMinutes Int
   expiresAt       DateTime
-  submittedAt DateTime?
+  submittedAt     DateTime?
 
   score          Decimal?
-  correctAnswers Int @default(0)
-  wrongAnswers   Int @default(0)
-  skippedAnswers Int @default(0)
+  correctAnswers Int      @default(0)
+  wrongAnswers   Int      @default(0)
+  skippedAnswers Int      @default(0)
 
   // Snapshot of the complete quiz/questions at attempt creation.
   // This protects historical attempts from later admin edits.
@@ -300,7 +302,6 @@ model QuizAttempt {
   @@index([userId, quizId, setNumber])
   @@index([status])
   @@index([expiresAt])
-
   // Student performance analytics: every analytics query filters on the
   // student's finalized attempts within a submittedAt range
   @@index([userId, status, submittedAt])
@@ -388,17 +389,17 @@ model Subscription {
   id String @id @default(uuid())
 
   userId String
-  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   planId String
   plan   SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
 
   status SubscriptionStatus @default(PENDING)
 
-  startsAt    DateTime?
-  expiresAt   DateTime?
-  cancelledAt DateTime?
-  cancelAtPeriodEnd Boolean @default(false)
+  startsAt          DateTime?
+  expiresAt         DateTime?
+  cancelledAt       DateTime?
+  cancelAtPeriodEnd Boolean   @default(false)
 
   // Snapshot of the plan at purchase time.
   // This protects historical subscriptions from later admin edits.
@@ -440,7 +441,7 @@ model Payment {
   id String @id @default(uuid())
 
   userId String
-  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   subscriptionId String
   subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
@@ -466,6 +467,7 @@ model Payment {
   @@index([subscriptionId])
   @@index([status])
 }
+
 model SupportTicket {
   id         String          @id @default(uuid())
   userId     String
@@ -495,4 +497,63 @@ enum SupportStatus {
   OPEN
   IN_PROGRESS
   RESOLVED
+}
+
+enum NotificationTarget {
+  TOPIC
+  USER
+}
+
+//   PENDING   -> PROCESSING -> SENT | FAILED   (send now)
+//   SCHEDULED -> PROCESSING -> SENT | FAILED   (picked up by the cron job)
+//   SCHEDULED -> CANCELLED                     (cancelled by an admin)
+enum NotificationStatus {
+  PENDING
+  SCHEDULED
+  PROCESSING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+// Broadcasts (TOPIC) are stored once for everyone; USER notifications belong to one student.
+model Notification {
+  id       String  @id @default(uuid())
+  title    String
+  body     String
+  imageUrl String?
+  // String key/value pairs delivered with the push (FCM only accepts strings)
+  data     Json?
+
+  targetType NotificationTarget
+  topic      String?
+  userId     String?
+  user       User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  status      NotificationStatus @default(PENDING)
+  // UTC
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  error       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  reads NotificationRead[]
+
+  @@index([topic, status, sentAt])
+  @@index([userId, status, sentAt])
+  @@index([status, scheduledAt])
+}
+
+// Created only when a student reads a notification; absence means unread.
+model NotificationRead {
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt         DateTime     @default(now())
+
+  @@id([notificationId, userId])
+  @@index([userId])
 }

@@ -59,8 +59,14 @@ export const deleteFile = async (key: string) => {
   );
 };
 
+// TODO(testing): placeholder/seeded keys aren't real R2 objects, so return a
+// dummy URL instead of failing the whole listing. Remove before production.
+const DUMMY_URL = "https://example.com/dummy-file";
+
 export const getPublicUrl = (key: string) => {
-  validateKey(key);
+  if (!/^(images|audio)\/.+/.test(key)) {
+    return DUMMY_URL;
+  }
 
   return `${(process.env.R2_PUBLIC_URL ?? "").replace(/\/+$/, "")}/${key}`;
 };

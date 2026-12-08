@@ -4,6 +4,7 @@ import { AppError } from "../../utils/app-error.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import * as msg91 from "../../utils/msg91.js";
+import { removeToken } from "../notification/notification.service.js";
 
 export const adminLogin = async (email: string, password: string) => {
   try {
@@ -67,6 +68,9 @@ export const adminLogout = async (adminId: string) => {
 
 export const logout = async (userId: string) => {
   try {
+    // Stop pushes to this device once the student logs out
+    await removeToken(userId);
+
     await prisma.user.update({
       where: { id: userId },
       data: { accessToken: null },

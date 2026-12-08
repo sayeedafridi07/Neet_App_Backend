@@ -1,0 +1,39 @@
+import cron from "node-cron";
+
+import {
+  notifyAllStudents,
+  processScheduledNotifications,
+} from "./notification.service.js";
+
+let isProcessing = false;
+
+export const startNotificationJobs = () => {
+  // Send due scheduled notifications. The flag stops overlapping runs in this
+  // process; the atomic status claim in dispatchNotification covers other instances.
+  cron.schedule("* * * * *", async () => {
+    if (isProcessing) return;
+    isProcessing = true;
+
+    try {
+      await processScheduledNotifications();
+    } catch (error) {
+      console.error("Failed to process scheduled notifications", error);
+    } finally {
+      isProcessing = false;
+    }
+  });
+
+  // Daily practice reminder for everyone. Personalised reminder times are
+  // handled on the device with local notifications.
+  cron.schedule(
+    "0 19 * * *",
+    () => {
+      notifyAllStudents(
+        "Time to practice 📚",
+        "Keep your streak going. Solve a quick chapter quiz today!",
+        { type: "PRACTICE_REMINDER" },
+      );
+    },
+    { timezone: "Asia/Kolkata" },
+  );
+};
