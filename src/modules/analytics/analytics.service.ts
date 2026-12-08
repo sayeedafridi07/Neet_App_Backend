@@ -340,8 +340,12 @@ export const getTrends = async (
     classId,
     subjectId,
     chapterId,
-    groupBy,
   } = query;
+
+  // Default bucket size per period when the client doesn't pick one
+  const groupBy =
+    query.groupBy ??
+    ({ "7d": "day", "30d": "day", "90d": "week", all: "month" } as const)[period];
 
   const filters: Prisma.Sql[] = [
     Prisma.sql`qa."userId" = ${userId}`,
