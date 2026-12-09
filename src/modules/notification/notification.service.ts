@@ -19,14 +19,6 @@ const INVALID_TOKEN_ERRORS = [
   "messaging/invalid-registration-token",
 ];
 
-const getErrorCode = (error: unknown) =>
-  typeof error === "object" && error !== null && "code" in error
-    ? String(error.code)
-    : undefined;
-
-const getErrorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
-
 // ─── FCM token ──────────────────────────────────────────────────────────────
 
 const subscribeToTopics = async (token: string) => {
@@ -146,8 +138,8 @@ export const dispatchNotification = async (id: string) => {
       where: { id },
       data: { status: "SENT", sentAt: new Date(), error: skipped },
     });
-  } catch (error) {
-    if (token && INVALID_TOKEN_ERRORS.includes(getErrorCode(error) ?? "")) {
+  } catch (error: any) {
+    if (token && INVALID_TOKEN_ERRORS.includes(error?.code)) {
       await prisma.user.updateMany({
         where: { fcmToken: token },
         data: { fcmToken: null },
@@ -156,7 +148,7 @@ export const dispatchNotification = async (id: string) => {
 
     await prisma.notification.update({
       where: { id },
-      data: { status: "FAILED", error: getErrorMessage(error) },
+      data: { status: "FAILED", error: String(error?.message ?? error) },
     });
   }
 };
