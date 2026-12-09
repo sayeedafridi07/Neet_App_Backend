@@ -16,6 +16,18 @@ const msg91 = async (path: string, body: Record<string, unknown>) => {
   const raw = await res.text();
   console.log(`[MSG91] ${path} -> ${res.status}`, raw);
 
+  // TEMP DEBUG: remove after diagnosing the Render 403
+  if (!res.ok) {
+    const mask = (v?: string) =>
+      v ? `len=${v.length} ${JSON.stringify(v.slice(0, 4))}…${JSON.stringify(v.slice(-4))}` : "MISSING";
+    console.log("[MSG91 DEBUG]", {
+      url: `${process.env.MSG91_BASE_URL}${path}`,
+      authKey: mask(process.env.MSG91_AUTH_KEY),
+      widgetId: mask(process.env.MSG91_WIDGET_ID),
+      headers: Object.fromEntries(res.headers),
+    });
+  }
+
   try {
     return JSON.parse(raw) as Msg91Response;
   } catch {
