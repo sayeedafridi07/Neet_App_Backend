@@ -1,5 +1,11 @@
 import { AppError } from "./app-error.js";
 
+// In development, MSG91 is never called: send-otp returns a fake reqId and
+// "000000" is the only accepted OTP.
+const isDev = process.env.NODE_ENV === "development";
+const DEV_OTP = "000000";
+const DEV_PREFIX = "dev-";
+
 type Msg91Response = { type?: string; message?: string };
 
 const msg91 = async (path: string, body: Record<string, unknown>) => {
@@ -16,18 +22,6 @@ const msg91 = async (path: string, body: Record<string, unknown>) => {
   const raw = await res.text();
   console.log(`[MSG91] ${path} -> ${res.status}`, raw);
 
-  // TEMP DEBUG: remove after diagnosing the Render 403
-  if (!res.ok) {
-    const mask = (v?: string) =>
-      v ? `len=${v.length} ${JSON.stringify(v.slice(0, 4))}…${JSON.stringify(v.slice(-4))}` : "MISSING";
-    console.log("[MSG91 DEBUG]", {
-      url: `${process.env.MSG91_BASE_URL}${path}`,
-      authKey: mask(process.env.MSG91_AUTH_KEY),
-      widgetId: mask(process.env.MSG91_WIDGET_ID),
-      headers: Object.fromEntries(res.headers),
-    });
-  }
-
   try {
     return JSON.parse(raw) as Msg91Response;
   } catch {
@@ -36,6 +30,8 @@ const msg91 = async (path: string, body: Record<string, unknown>) => {
 };
 
 export const sendOtp = async (phone: string) => {
+  if (isDev) return `${DEV_PREFIX}${phone}`;
+
   const data = await msg91("/sendOtp", { identifier: `91${phone}` });
 
   if (data.type !== "success") {
@@ -46,6 +42,13 @@ export const sendOtp = async (phone: string) => {
 };
 
 export const verifyOtp = async (requestId: string, otp: string) => {
+  if (isDev) {
+    if (otp !== DEV_OTP || !requestId.startsWith(DEV_PREFIX)) {
+      throw new AppError(401, "Invalid or expired OTP");
+    }
+    return requestId; // fake access token carries the phone
+  }
+
   const data = await msg91("/verifyOtp", { reqId: requestId, otp });
 
   if (data.type !== "success") {
@@ -62,6 +65,14 @@ export const verifyOtp = async (requestId: string, otp: string) => {
 // Exchanges the MSG91 access token (from verifyOtp) for the verified phone
 // number, so the phone is taken from MSG91 rather than trusted from the client.
 export const verifyAccessToken = async (accessToken: string) => {
+  if (isDev) {
+    const phone = accessToken.slice(DEV_PREFIX.length);
+    if (!accessToken.startsWith(DEV_PREFIX) || !/^[6-9]\d{9}$/.test(phone)) {
+      throw new AppError(401, "Invalid or expired OTP session");
+    }
+    return phone;
+  }
+
   const data = await msg91("/verifyAccessToken", {
     authkey: process.env.MSG91_AUTH_KEY,
     "access-token": accessToken,
