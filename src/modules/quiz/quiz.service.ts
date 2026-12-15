@@ -4,7 +4,7 @@ import prisma from "../../config/prisma.js";
 
 import { AppError } from "../../utils/app-error.js";
 
-import { QuizType } from "../../generated/prisma/enums.js";
+import { QuestionType, QuizType } from "../../generated/prisma/enums.js";
 
 import type {
   CreateQuestionData,
@@ -13,6 +13,7 @@ import type {
   UpdateQuizData,
 } from "./quiz.schema.js";
 
+import type { Prisma } from "../../generated/prisma/client.js";
 import type { DocumentKind } from "../../config/multer.js";
 import { parseQuestionsFromDocx, parseQuestionsFromXlsx } from "./quiz.import.js";
 
@@ -514,10 +515,13 @@ const insertQuestion = async (
   data: CreateQuestionData,
   imageKeys: QuestionImageKeys,
 ) => {
-  assertOptionImagesFit(imageKeys.optionImages, data.options.length);
+  // NUMERICAL questions have no options
+  const options = data.options ?? [];
+
+  assertOptionImagesFit(imageKeys.optionImages, options.length);
 
   assertOptionsHaveContent(
-    data.options.map((option, index) => ({
+    options.map((option, index) => ({
       text: option.text,
       imageKey: imageKeys.optionImages[index],
     })),
@@ -538,7 +542,7 @@ const insertQuestion = async (
 
   const order = await getNextQuestionOrder(quizId);
 
-  const questionHash = hashQuestion(data.question, data.options);
+  const questionHash = hashQuestion(data.question, options);
 
   const duplicate = await prisma.question.findUnique({
     where: { quizId_questionHash: { quizId, questionHash } },
@@ -560,8 +564,13 @@ const insertQuestion = async (
       order,
       quizId,
 
+      type: data.type,
+      numericalAnswer: data.numericalAnswer,
+      numericalTolerance:
+        data.type === QuestionType.NUMERICAL ? (data.numericalTolerance ?? "0") : undefined,
+
       options: {
-        create: data.options.map((option, index) => ({
+        create: options.map((option, index) => ({
           text: option.text,
           isCorrect: option.isCorrect,
           imageKey: imageKeys.optionImages[index],
@@ -627,6 +636,45 @@ export const updateQuestion = async (
   return formatQuestion(updated);
 };
 
+// Checks the fields sent fit the question's type after the update, and returns
+// the numerical columns to store (cleared for MCQ).
+const getNumericalFields = (
+  nextType: QuestionType,
+  question: {
+    type: QuestionType;
+    numericalAnswer: Prisma.Decimal | null;
+    numericalTolerance: Prisma.Decimal | null;
+  },
+  data: UpdateQuestionData,
+) => {
+  if (nextType === QuestionType.MCQ) {
+    if (data.numericalAnswer !== undefined || data.numericalTolerance !== undefined) {
+      throw new AppError(400, "MCQ questions cannot have a numerical answer or tolerance");
+    }
+
+    if (question.type === QuestionType.NUMERICAL && !data.options) {
+      throw new AppError(400, "Options are required when changing a question to MCQ");
+    }
+
+    return { numericalAnswer: null, numericalTolerance: null };
+  }
+
+  if (data.options) {
+    throw new AppError(400, "Numerical questions cannot have options");
+  }
+
+  const answer = data.numericalAnswer ?? question.numericalAnswer;
+
+  if (answer === null) {
+    throw new AppError(400, "Numerical answer is required for numerical questions");
+  }
+
+  return {
+    numericalAnswer: answer,
+    numericalTolerance: data.numericalTolerance ?? question.numericalTolerance ?? "0",
+  };
+};
+
 const applyQuestionUpdate = async (
   quizId: string,
   questionId: string,
@@ -651,7 +699,18 @@ const applyQuestionUpdate = async (
     throw new AppError(404, "Question not found");
   }
 
-  const { options, removeImage, removeExplanationImage, ...fields } = data;
+  const {
+    options,
+    removeImage,
+    removeExplanationImage,
+    type,
+    numericalAnswer,
+    numericalTolerance,
+    ...fields
+  } = data;
+
+  const nextType = type ?? question.type;
+  const numericalFields = getNumericalFields(nextType, question, data);
 
   const imageKey = imageKeys.image ?? (removeImage ? null : undefined);
 
@@ -660,7 +719,10 @@ const applyQuestionUpdate = async (
 
   // Option images can be uploaded without resending the options, in which
   // case they apply to the current options by index.
-  const nextOptions = (options ?? question.options).map((option, index) => ({
+  // A NUMERICAL question has no options, so switching to it removes them
+  const currentOptions = nextType === QuestionType.NUMERICAL ? [] : (options ?? question.options);
+
+  const nextOptions = currentOptions.map((option, index) => ({
     text: option.text,
     isCorrect: option.isCorrect,
     imageKey:
@@ -706,6 +768,8 @@ const applyQuestionUpdate = async (
       },
       data: {
         ...fields,
+        type: nextType,
+        ...numericalFields,
         questionHash: hashQuestion(
           fields.question ?? question.question,
           nextOptions,
@@ -783,7 +847,7 @@ export const importQuestions = async (
   parsed = parsed.filter((entry) => !entry.error);
 
   // Drop questions already in the quiz, or repeated earlier in the same file.
-  const hashes = parsed.map((entry) => hashQuestion(entry.data!.question, entry.data!.options));
+  const hashes = parsed.map((entry) => hashQuestion(entry.data!.question, entry.data!.options ?? []));
 
   const existing = new Set(
     (
@@ -820,12 +884,10 @@ export const importQuestions = async (
   parsed = unique;
   skipped.sort((a, b) => a.index - b.index);
 
+  // Nothing usable: return the problems as a normal result so the admin sees
+  // which questions failed and why
   if (!parsed.length) {
-    throw new AppError(
-      422,
-      `None of the ${total} question(s) could be imported: ` +
-        skipped.map((entry) => `#${entry.index} "${entry.preview}" - ${entry.error}`).join("; "),
-    );
+    return { imported: 0, total, skipped, questions: [] };
   }
 
   // Images are written only once the questions are validated, and removed
@@ -894,6 +956,10 @@ export const importQuestions = async (
     isActive: data!.isActive,
     imageKey: imageKeys[index]!.question,
     explanationImageKey: imageKeys[index]!.explanation,
+    type: data!.type,
+    numericalAnswer: data!.numericalAnswer,
+    numericalTolerance:
+      data!.type === QuestionType.NUMERICAL ? (data!.numericalTolerance ?? "0") : undefined,
     order: firstOrder + index,
     quizId,
   }));
@@ -914,7 +980,7 @@ export const importQuestions = async (
 
       const options = parsed.flatMap(({ data }, index) =>
         ids.has(rows[index]!.id)
-          ? data!.options.map((option, optionIndex) => ({
+          ? (data!.options ?? []).map((option, optionIndex) => ({
               questionId: rows[index]!.id,
               text: option.text,
               isCorrect: option.isCorrect,

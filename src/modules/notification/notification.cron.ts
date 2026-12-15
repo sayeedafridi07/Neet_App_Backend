@@ -29,8 +29,8 @@ export const startNotificationJobs = () => {
     "0 19 * * *",
     () => {
       notifyAllStudents(
-        "Time to practice 📚",
-        "Keep your streak going. Solve a quick chapter quiz today!",
+        "Practice Time 🎯",
+        "Chalo, aaj kuch MCQs solve karte hain aur apni preparation ko strong banate hain!",
         { type: "PRACTICE_REMINDER" },
       );
     },

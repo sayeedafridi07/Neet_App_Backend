@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // FCM topics every student device is subscribed to on token registration.
 // A student sees broadcasts sent to any of these topics.
-export const NOTIFICATION_TOPICS = ["all-students"] as const;
+export const NOTIFICATION_TOPICS = ["GEMINEET"] as const;
 
 export const DEFAULT_TOPIC = NOTIFICATION_TOPICS[0];
 

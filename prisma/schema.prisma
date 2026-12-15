@@ -206,6 +206,11 @@ model Quiz {
   @@index([isActive])
 }
 
+enum QuestionType {
+  MCQ
+  NUMERICAL
+}
+
 model Question {
   id String @id @default(uuid())
 
@@ -219,6 +224,12 @@ model Question {
   imageKey     String?
 
   explanationImageKey String?
+
+  type QuestionType @default(MCQ)
+
+  // NUMERICAL only: the correct value and the allowed absolute difference
+  numericalAnswer    Decimal? @db.Decimal(18, 6)
+  numericalTolerance Decimal? @db.Decimal(18, 6)
 
   order    Int
   isActive Boolean @default(true)
@@ -328,6 +339,9 @@ model QuizAttemptAnswer {
   questionOrder Int
 
   selectedOptionId String?
+
+  // NUMERICAL questions: the value exactly as the student typed it
+  numericalAnswer String?
 
   status QuizAnswerStatus @default(NOT_ANSWERED)
 

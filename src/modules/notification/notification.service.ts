@@ -11,7 +11,7 @@ import {
 } from "./notification.schema.js";
 
 // A send stuck in PROCESSING longer than this was interrupted (crash/restart)
-const STALE_PROCESSING_MS = 10 * 60 * 1000;
+const STALE_PROCESSING_MS = 10 * 60 * 1000; // 10 minutes
 
 // FCM errors meaning the token will never work again
 const INVALID_TOKEN_ERRORS = [

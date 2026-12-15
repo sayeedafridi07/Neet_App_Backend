@@ -29,6 +29,23 @@ const getQuestionImages = (req: Request): quizService.QuestionImages => ({
 
 const isStudent = (req: Request) => req.auth?.type === "STUDENT";
 
+// Students must never receive a question's answer: the correct option of an
+// MCQ or the value and tolerance of a numerical question
+const hideAnswer = <T extends object>(question: T) => {
+  const { numericalAnswer, numericalTolerance, ...rest } = question as T & {
+    numericalAnswer?: unknown;
+    numericalTolerance?: unknown;
+    options?: { isCorrect?: boolean }[];
+  };
+
+  return {
+    ...rest,
+    ...(rest.options
+      ? { options: rest.options.map(({ isCorrect, ...option }) => option) }
+      : {}),
+  };
+};
+
 export const getQuizzes = async (
   req: Request,
   res: Response,
@@ -193,13 +210,10 @@ export const getQuestions = async (
       isActive,
     );
 
-    return sendResponse(
-      res,
-      200,
-      true,
-      "Questions retrieved successfully",
-      result,
-    );
+    return sendResponse(res, 200, true, "Questions retrieved successfully", {
+      ...result,
+      questions: isStudent(req) ? result.questions.map(hideAnswer) : result.questions,
+    });
   } catch (error) {
     next(error);
   }
@@ -222,7 +236,7 @@ export const getQuestionById = async (
       200,
       true,
       "Question retrieved successfully",
-      question,
+      isStudent(req) ? hideAnswer(question) : question,
     );
   } catch (error) {
     next(error);
@@ -268,6 +282,16 @@ export const importQuestions = async (
       req.file.buffer,
       getDocumentKind(req.file.mimetype, req.file.originalname) ?? "docx",
     );
+
+    if (result.imported === 0) {
+      return sendResponse(
+        res,
+        422,
+        false,
+        `None of the ${result.total} question(s) could be imported`,
+        result,
+      );
+    }
 
     return sendResponse(
       res,

@@ -5,6 +5,7 @@ import mammoth from "mammoth";
 
 import { isSupportedImage } from "../../config/multer.js";
 import { replaceEquations } from "./quiz.omml.js";
+import { QuestionType } from "../../generated/prisma/enums.js";
 import { createQuestionSchema, type CreateQuestionData } from "./quiz.schema.js";
 
 export type DocImage = {
@@ -38,6 +39,10 @@ const PATTERNS = {
 
   answer:
     /^(?:(?:Correct\s+)?(?:Ans(?:wer)?)|Correct\s+(?:Answer|Option))\s*[:.\-–]?\s*(?:Option\s*)?\(?\s*([a-f1-6])\s*\)?\s*\.?$/i,
+
+  // Numerical questions (no options): "Ans: 33", "Ans: -2.5", "Ans: 9.8 ± 0.05"
+  numericalAnswer:
+    /^(?:(?:Correct\s+)?Ans(?:wer)?|Correct\s+Answer)\s*[:.\-–]?\s*(-?\d+(?:\.\d+)?)\s*(?:±\s*(\d+(?:\.\d+)?))?\s*\.?$/i,
 
   explanation: /^(?:Explanation|Exp|Sol|Solution|Hint|Reason)\s*[:.\-–]\s*(.*)$/is,
 };
@@ -236,10 +241,18 @@ type Draft = {
   // raw keeps the original line in case the option turns out to be stem text.
   options: { label: string; raw: string; text: string[]; images: number[] }[];
   explanation: string[];
+  // MCQ: the correct option's letter
   answer: string | null;
+  // NUMERICAL: set instead of answer when the question has no options
+  numerical: { answer: string; tolerance?: string } | null;
   questionImages: number[];
   explanationImages: number[];
 };
+
+const isAnswered = (draft: Draft) => draft.answer !== null || draft.numerical !== null;
+
+// Word often types minus as "−" (U+2212); the number parser needs "-"
+const normalizeMinus = (line: string) => line.replace(/\u2212/g, "-");
 
 const plain = (markdown: string) => markdown.replace(/\*+|\$[_^]\{|\}\$/g, "").trim();
 
@@ -252,6 +265,10 @@ const join = (lines: string[]) =>
 const validate = (draft: Draft, index: number, images: DocImage[]): ParsedQuestion => {
   const preview = plain(draft.question.find(Boolean) ?? "").slice(0, 80);
   const fail = (error: string): ParsedQuestion => ({ index, preview, error });
+
+  if (draft.numerical) {
+    return validateNumerical(draft, index, preview, images);
+  }
 
   if (!draft.options.length) {
     return fail("No options found");
@@ -297,7 +314,7 @@ const validate = (draft: Draft, index: number, images: DocImage[]): ParsedQuesti
     );
   }
 
-  parsed.data.options.forEach((option, i) => {
+  parsed.data.options!.forEach((option, i) => {
     option.text = optionTexts[i]!;
   });
 
@@ -311,8 +328,48 @@ const validate = (draft: Draft, index: number, images: DocImage[]): ParsedQuesti
   };
 };
 
+const pickImage = (indexes: number[], images: DocImage[]) =>
+  indexes
+    .map((i) => images[i]!)
+    .find((entry) => isSupportedImage(entry.contentType, entry.buffer.length));
+
+const validateNumerical = (
+  draft: Draft,
+  index: number,
+  preview: string,
+  images: DocImage[],
+): ParsedQuestion => {
+  const parsed = createQuestionSchema.safeParse({
+    type: QuestionType.NUMERICAL,
+    question: join(draft.question),
+    explanation: join(draft.explanation) || undefined,
+    isActive: true,
+    numericalAnswer: draft.numerical!.answer,
+    numericalTolerance: draft.numerical!.tolerance,
+  });
+
+  if (!parsed.success) {
+    return {
+      index,
+      preview,
+      error: parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "question"}: ${issue.message}`)
+        .join(", "),
+    };
+  }
+
+  return {
+    index,
+    preview,
+    data: parsed.data,
+    image: pickImage(draft.questionImages, images),
+    explanationImage: pickImage(draft.explanationImages, images),
+  };
+};
+
 // Each question starts at its numbered line ("Q1.", "1)", "Question 2:"),
 // followed by its options, an "Ans: (x)" line and an optional explanation.
+// A question without options is NUMERICAL and is answered with "Ans: <number>".
 export const parseQuestionsFromHtml = (html: string, images: DocImage[] = []): ParsedQuestion[] => {
   const drafts: Draft[] = [];
 
@@ -323,7 +380,7 @@ export const parseQuestionsFromHtml = (html: string, images: DocImage[] = []): P
     const line = unwrapBoldPrefix(block.text);
     // Numbered lines before the answer ("1. Statement one") belong to the
     // current question, so a new question only starts once it is answered.
-    const questionMatch: RegExpMatchArray | null = !current || current.answer ? line.match(PATTERNS.question) : null;
+    const questionMatch: RegExpMatchArray | null = !current || isAnswered(current) ? line.match(PATTERNS.question) : null;
 
     if (questionMatch) {
       current = {
@@ -331,6 +388,7 @@ export const parseQuestionsFromHtml = (html: string, images: DocImage[] = []): P
         options: [],
         explanation: [],
         answer: null,
+        numerical: null,
         questionImages: [...block.images],
         explanationImages: [],
       };
@@ -341,6 +399,18 @@ export const parseQuestionsFromHtml = (html: string, images: DocImage[] = []): P
     }
 
     if (!current) {
+      continue;
+    }
+
+    // Without options, "Ans: 3" is a numerical answer, not option (c)
+    const numericalMatch = current.options.length
+      ? null
+      : normalizeMinus(line).match(PATTERNS.numericalAnswer);
+
+    if (numericalMatch) {
+      current.numerical = { answer: numericalMatch[1]!, tolerance: numericalMatch[2] };
+      current.explanationImages.push(...block.images);
+      section = "explanation";
       continue;
     }
 
@@ -463,6 +533,8 @@ const cellText = (cell: ExcelJS.Cell) => {
 
 // One question per row, with columns "Question", "Option A".."Option F",
 // "Answer" (a letter) and an optional "Explanation". Other columns are ignored.
+// A row with no options is NUMERICAL: "Answer" holds the number and an optional
+// "Tolerance" column the allowed difference.
 export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQuestion[]> => {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
@@ -487,6 +559,7 @@ export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQues
   }
 
   const explanationColumn = columns.get("explanation");
+  const toleranceColumn = columns.get("tolerance");
   const optionColumns = OPTION_LETTERS.flatMap((letter) => {
     const column = columns.get(`option${letter}`);
     return column ? [{ letter, column }] : [];
@@ -508,16 +581,39 @@ export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQues
 
     const index = results.length + 1;
     const preview = question.slice(0, 80);
+    const options = optionColumns
+      .map(({ letter, column }) => ({ letter, text: read(column) }))
+      .filter((option) => option.text);
+
+    const describeErrors = (error: { issues: { path: PropertyKey[]; message: string }[] }) =>
+      `Row ${rowNumber}: ${error.issues
+        .map((issue) => `${issue.path.join(".") || "question"}: ${issue.message}`)
+        .join(", ")}`;
+
+    if (!options.length) {
+      const parsed = createQuestionSchema.safeParse({
+        type: QuestionType.NUMERICAL,
+        question,
+        explanation: read(explanationColumn) || undefined,
+        isActive: true,
+        numericalAnswer: normalizeMinus(answerText),
+        numericalTolerance: read(toleranceColumn) || undefined,
+      });
+
+      results.push(
+        parsed.success
+          ? { index, preview, data: parsed.data }
+          : { index, preview, error: describeErrors(parsed.error) },
+      );
+      continue;
+    }
+
     const answer = answerText.match(/^\(?\s*([a-f])\s*\)?$/i)?.[1]?.toLowerCase();
 
     if (!answer) {
       results.push({ index, preview, error: `Row ${rowNumber}: answer must be a letter A-F` });
       continue;
     }
-
-    const options = optionColumns
-      .map(({ letter, column }) => ({ letter, text: read(column) }))
-      .filter((option) => option.text);
 
     if (!options.some((option) => option.letter === answer)) {
       results.push({
@@ -542,9 +638,7 @@ export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQues
       results.push({
         index,
         preview,
-        error: `Row ${rowNumber}: ${parsed.error.issues
-          .map((issue) => `${issue.path.join(".") || "question"}: ${issue.message}`)
-          .join(", ")}`,
+        error: describeErrors(parsed.error),
       });
       continue;
     }

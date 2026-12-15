@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { QuizAttemptStatus, QuizType } from "../../generated/prisma/enums.js";
+import { QuestionType, QuizAttemptStatus, QuizType } from "../../generated/prisma/enums.js";
 import { formBoolean, formJson } from "../../utils/form.js";
 
 // Clients that build payloads dynamically tend to send null or "" for values
@@ -107,34 +107,96 @@ export type GetAllMyAttemptsQuery = z.infer<typeof getAllMyAttemptsSchema>;
 /* QUESTION                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export const createQuestionSchema = z.object({
-  question: z.string().trim().min(1, "Question is required"),
+// Fits the Decimal(18, 6) columns: up to 12 integer digits and 6 decimals,
+// e.g. "42", "-3.5", "0.125"
+const DECIMAL_PATTERN = /^-?\d{1,12}(\.\d{1,6})?$/;
 
-  explanation: z.string().trim().nullable().optional(),
-
-  isActive: formBoolean.default(true),
-
-  options: formJson(
+// Multipart sends numbers as strings, JSON may send real numbers; keep a string
+// so the value reaches the database without floating-point rounding.
+const decimalString = (label: string) =>
+  z.preprocess(
+    (value) => (typeof value === "number" ? String(value) : value),
     z
-      .array(
-        z.object({
-          // May be empty when the option has an image; the service checks
-          // that every option has one or the other
-          text: z.string().trim().default(""),
+      .string()
+      .trim()
+      .regex(DECIMAL_PATTERN, `${label} must be a number with at most 6 decimal places`),
+  );
 
-          isCorrect: z.boolean(),
-        }),
-      )
-      .min(2, "A question must have at least two options")
-      .max(6, "A question cannot have more than six options")
-      .refine(
-        (options) => options.filter((option) => option.isCorrect).length === 1,
-        {
-          message: "A question must have exactly one correct option",
-        },
-      ),
-  ),
+const numericalAnswerField = decimalString("Numerical answer");
+
+const numericalToleranceField = decimalString("Tolerance").refine(
+  (value) => !value.startsWith("-"),
+  "Tolerance cannot be negative",
+);
+
+const optionSchema = z.object({
+  // May be empty when the option has an image; the service checks that every
+  // option has one or the other
+  text: z.string().trim().default(""),
+
+  isCorrect: z.boolean(),
+
+  // Update only: an option keeps the image of the option at the same index
+  // unless a new one is uploaded or this is set
+  removeImage: z.boolean().optional(),
 });
+
+const optionsField = formJson(
+  z
+    .array(optionSchema)
+    .min(2, "A question must have at least two options")
+    .max(6, "A question cannot have more than six options")
+    .refine((options) => options.filter((option) => option.isCorrect).length === 1, {
+      message: "A question must have exactly one correct option",
+    }),
+);
+
+export const createQuestionSchema = z
+  .object({
+    type: z.enum(QuestionType).default(QuestionType.MCQ),
+
+    question: z.string().trim().min(1, "Question is required"),
+
+    explanation: z.string().trim().nullable().optional(),
+
+    isActive: formBoolean.default(true),
+
+    // MCQ only
+    options: optionsField.optional(),
+
+    // NUMERICAL only
+    numericalAnswer: numericalAnswerField.optional(),
+    numericalTolerance: numericalToleranceField.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === QuestionType.MCQ) {
+      if (!data.options) {
+        ctx.addIssue({ code: "custom", path: ["options"], message: "Options are required for MCQ questions" });
+      }
+
+      if (data.numericalAnswer !== undefined || data.numericalTolerance !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["numericalAnswer"],
+          message: "MCQ questions cannot have a numerical answer or tolerance",
+        });
+      }
+    }
+
+    if (data.type === QuestionType.NUMERICAL) {
+      if (data.numericalAnswer === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["numericalAnswer"],
+          message: "Numerical answer is required for numerical questions",
+        });
+      }
+
+      if (data.options !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["options"], message: "Numerical questions cannot have options" });
+      }
+    }
+  });
 
 // Emptiness is checked in the service, since an upload alone is a valid update
 export const updateQuestionSchema = z.object({
@@ -150,30 +212,16 @@ export const updateQuestionSchema = z.object({
   // Clears the current explanation image when no new one is uploaded
   removeExplanationImage: formBoolean.optional(),
 
-  options: formJson(
-    z
-      .array(
-        z.object({
-          // May be empty when the option has an image; the service checks
-          // that every option has one or the other
-          text: z.string().trim().default(""),
+  // MCQ only
+  options: optionsField.optional(),
 
-          isCorrect: z.boolean(),
+  // Switching type is allowed; the service checks the resulting question is
+  // complete (e.g. MCQ -> NUMERICAL needs a numericalAnswer)
+  type: z.enum(QuestionType).optional(),
 
-          // An option keeps the image of the option at the same index unless
-          // a new one is uploaded or this is set
-          removeImage: z.boolean().optional(),
-        }),
-      )
-      .min(2, "A question must have at least two options")
-      .max(6, "A question cannot have more than six options")
-      .refine(
-        (options) => options.filter((option) => option.isCorrect).length === 1,
-        {
-          message: "A question must have exactly one correct option",
-        },
-      ),
-  ).optional(),
+  // NUMERICAL only
+  numericalAnswer: numericalAnswerField.optional(),
+  numericalTolerance: numericalToleranceField.optional(),
 });
 
 export const getQuestionsSchema = z.object({
@@ -188,20 +236,39 @@ export const getQuestionsSchema = z.object({
 /* ATTEMPT                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export const saveAnswerSchema = z.object({
+export const saveAnswerSchema = z
+  .object({
   questionId: z.uuid("Invalid question ID"),
 
-  // null clears the selection
+  // MCQ questions: null clears the selection
   selectedOptionId: z.uuid("Invalid option ID").nullable().optional(),
 
+  // NUMERICAL questions: null or "" clears the answer
+  numericalAnswer: z.preprocess(
+    (value) => (typeof value === "number" ? String(value) : value === "" ? null : value),
+    z
+      .string()
+      .trim()
+      .regex(DECIMAL_PATTERN, "Answer must be a number with at most 6 decimal places")
+      .nullable()
+      .optional(),
+  ),
+
   markedForReview: z.boolean().optional().default(false),
-});
+  })
+  .refine((data) => !(data.selectedOptionId && data.numericalAnswer), {
+    message: "Send either selectedOptionId or numericalAnswer, not both",
+  });
 
 // Chapter practice only: one of the subject's durationOptions.
 // Test series ignore it and use the quiz's fixed duration.
-export const startQuizSchema = z.object({
-  durationMinutes: z.coerce.number().int().min(1).optional(),
-});
+// Test series are started without a body, which Express leaves undefined
+export const startQuizSchema = z.preprocess(
+  (body) => body ?? {},
+  z.object({
+    durationMinutes: z.coerce.number().int().min(1).optional(),
+  }),
+);
 
 /* -------------------------------------------------------------------------- */
 /* TYPES                                                                      */

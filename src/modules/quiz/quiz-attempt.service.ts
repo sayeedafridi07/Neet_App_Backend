@@ -1,7 +1,9 @@
 import prisma from "../../config/prisma.js";
 import { getUploadUrl } from "../../config/multer.js";
 import { AppError } from "../../utils/app-error.js";
+import { Prisma } from "../../generated/prisma/client.js";
 import {
+  QuestionType,
   QuizAnswerStatus,
   QuizAttemptStatus,
   QuizType,
@@ -48,12 +50,21 @@ type SnapshotOption = {
 
 type SnapshotQuestion = {
   id: string;
+  // Missing in snapshots taken before numerical questions existed: those are MCQ
+  type?: QuestionType;
   question: string;
   explanation: string | null;
   imageKey: string | null;
   explanationImageKey: string | null;
   options: SnapshotOption[];
+  // NUMERICAL only, stored as decimal strings. Internal: used for scoring and
+  // shown only in the result, never while attempting.
+  numericalAnswer?: string | null;
+  numericalTolerance?: string | null;
 };
+
+const isNumerical = (question: SnapshotQuestion) =>
+  question.type === QuestionType.NUMERICAL;
 
 // Everything needed to score and review the attempt, frozen at start so later
 // admin edits to the quiz never change a past attempt.
@@ -95,6 +106,7 @@ const getSnapshot = (attempt: { questionsSnapshot: unknown }) =>
 // Question as shown while attempting: no correct answer, no explanation
 const formatPlayQuestion = (question: SnapshotQuestion) => ({
   id: question.id,
+  type: question.type ?? QuestionType.MCQ,
   question: question.question,
   imageUrl: imageUrl(question.imageKey),
   options: question.options.map((option) => ({
@@ -109,11 +121,13 @@ const formatAnswer = (answer: {
   questionId: string;
   questionOrder: number;
   selectedOptionId: string | null;
+  numericalAnswer: string | null;
   status: QuizAnswerStatus;
 }) => ({
   questionId: answer.questionId,
   questionOrder: answer.questionOrder,
   selectedOptionId: answer.selectedOptionId,
+  numericalAnswer: answer.numericalAnswer,
   status: answer.status,
 });
 
@@ -166,6 +180,29 @@ const loadAttemptState = async (attemptId: string) => {
   };
 };
 
+// true = correct, false = wrong, null = skipped
+const checkAnswer = (
+  question: SnapshotQuestion | undefined,
+  answer: { selectedOptionId: string | null; numericalAnswer: string | null },
+): boolean | null => {
+  if (!question) return null;
+
+  if (isNumerical(question)) {
+    if (answer.numericalAnswer === null) return null;
+
+    // Decimal arithmetic, so e.g. 0.1 + 0.2 compares exactly against 0.3
+    const difference = new Prisma.Decimal(answer.numericalAnswer)
+      .minus(question.numericalAnswer!)
+      .abs();
+
+    return difference.lte(question.numericalTolerance ?? "0");
+  }
+
+  const option = question.options.find((o) => o.id === answer.selectedOptionId);
+
+  return option ? option.isCorrect : null;
+};
+
 // Scores every answer, stores per-answer marks and closes the attempt.
 // Guarded on IN_PROGRESS so concurrent submits only score once.
 const finalizeAttempt = async (
@@ -191,22 +228,15 @@ const finalizeAttempt = async (
   let skipped = 0;
 
   const graded = attempt.answers.map((answer) => {
-    const question = questionMap.get(answer.questionId);
-    const option = question?.options.find(
-      (o) => o.id === answer.selectedOptionId,
-    );
-
-    let isCorrect: boolean | null = null;
+    const isCorrect = checkAnswer(questionMap.get(answer.questionId), answer);
     let marks = skippedMarks;
 
-    if (!option) {
+    if (isCorrect === null) {
       skipped++;
-    } else if (option.isCorrect) {
-      isCorrect = true;
+    } else if (isCorrect) {
       marks = correctMarks;
       correct++;
     } else {
-      isCorrect = false;
       marks = wrongMarks;
       wrong++;
     }
@@ -463,6 +493,7 @@ export const startQuiz = async (
     },
     questions: questions.map((q) => ({
       id: q.id,
+      type: q.type,
       question: q.question,
       explanation: q.explanation,
       imageKey: q.imageKey,
@@ -474,6 +505,8 @@ export const startQuiz = async (
         isCorrect: o.isCorrect,
         order: o.order,
       })),
+      numericalAnswer: q.numericalAnswer?.toString() ?? null,
+      numericalTolerance: q.numericalTolerance?.toString() ?? null,
     })),
   };
 
@@ -612,21 +645,39 @@ export const saveAnswer = async (
     throw new AppError(404, "Question is not part of this attempt");
   }
 
-  const selectedOptionId = data.selectedOptionId ?? null;
+  // Only the field matching the question type may be sent; the other is cleared
+  let selectedOptionId: string | null = null;
+  let numericalAnswer: string | null = null;
 
-  if (
-    selectedOptionId &&
-    !question.options.some((o) => o.id === selectedOptionId)
-  ) {
-    throw new AppError(400, "Option does not belong to this question");
+  if (isNumerical(question)) {
+    if (data.selectedOptionId) {
+      throw new AppError(400, "Numerical questions take a numericalAnswer, not an option");
+    }
+
+    numericalAnswer = data.numericalAnswer ?? null;
+  } else {
+    if (data.numericalAnswer) {
+      throw new AppError(400, "MCQ questions take a selectedOptionId, not a numericalAnswer");
+    }
+
+    selectedOptionId = data.selectedOptionId ?? null;
+
+    if (
+      selectedOptionId &&
+      !question.options.some((o) => o.id === selectedOptionId)
+    ) {
+      throw new AppError(400, "Option does not belong to this question");
+    }
   }
 
-  // Derive the status from the selection unless the client marks for review
+  const isAnswered = selectedOptionId !== null || numericalAnswer !== null;
+
+  // Derive the status from the answer unless the client marks for review
   const status = data.markedForReview
-    ? selectedOptionId
+    ? isAnswered
       ? QuizAnswerStatus.MARKED_AND_ANSWERED
       : QuizAnswerStatus.MARKED
-    : selectedOptionId
+    : isAnswered
       ? QuizAnswerStatus.ANSWERED
       : QuizAnswerStatus.NOT_ANSWERED;
 
@@ -634,7 +685,7 @@ export const saveAnswer = async (
     where: {
       attemptId_questionId: { attemptId, questionId: data.questionId },
     },
-    data: { selectedOptionId, status },
+    data: { selectedOptionId, numericalAnswer, status },
   });
 
   return formatAnswer(answer);
@@ -748,6 +799,11 @@ export const getQuizResult = async (attemptId: string, userId: string) => {
       })),
       selectedOptionId: answer.selectedOptionId,
       correctOptionId: correctOption?.id ?? null,
+      type: question.type ?? QuestionType.MCQ,
+      // NUMERICAL only (null for MCQ)
+      numericalAnswer: answer.numericalAnswer,
+      correctNumericalAnswer: question.numericalAnswer ?? null,
+      numericalTolerance: question.numericalTolerance ?? null,
       answerStatus: answer.status,
       result:
         answer.isCorrect === null
