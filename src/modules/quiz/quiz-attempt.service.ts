@@ -84,7 +84,6 @@ type AttemptSnapshot = {
 const COMPLETED_STATUSES: QuizAttemptStatus[] = [
   QuizAttemptStatus.SUBMITTED,
   QuizAttemptStatus.AUTO_SUBMITTED,
-  QuizAttemptStatus.EXPIRED,
 ];
 
 const imageUrl = (key: string | null) => (key ? getUploadUrl(key) : null);
@@ -825,7 +824,36 @@ export const getQuizResult = async (attemptId: string, userId: string) => {
 /* HISTORY                                                                    */
 /* -------------------------------------------------------------------------- */
 
+// Close IN_PROGRESS attempts whose time ran out as AUTO_SUBMITTED (grading the
+// saved answers). Run by the cron job for everyone, and before history lists so
+// a student never sees a stale attempt between cron runs.
+const finalizeExpiredAttempts = async (
+  filter: { userId?: string; quizId?: string } = {},
+) => {
+  const stale = await prisma.quizAttempt.findMany({
+    where: {
+      ...(filter.userId ? { userId: filter.userId } : {}),
+      ...(filter.quizId ? { quizId: filter.quizId } : {}),
+      status: QuizAttemptStatus.IN_PROGRESS,
+      expiresAt: { lte: new Date() },
+    },
+    select: { id: true },
+    orderBy: { expiresAt: "asc" },
+    take: 500,
+  });
+
+  for (const { id } of stale) {
+    await finalizeAttempt(id, QuizAttemptStatus.AUTO_SUBMITTED);
+  }
+
+  return stale.length;
+};
+
+export const finalizeAllExpiredAttempts = () => finalizeExpiredAttempts();
+
 export const getMyAttempts = async (quizId: string, userId: string) => {
+  await finalizeExpiredAttempts({ userId, quizId });
+
   const attempts = await prisma.quizAttempt.findMany({
     where: { quizId, userId },
     orderBy: { startedAt: "desc" },
@@ -844,6 +872,8 @@ export const getAllMyAttempts = async (
   userId: string,
   { page, limit, status, quizId, type }: GetAllMyAttemptsQuery,
 ) => {
+  await finalizeExpiredAttempts({ userId, quizId });
+
   const where = {
     userId,
     ...(status ? { status } : {}),
