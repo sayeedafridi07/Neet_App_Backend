@@ -33,6 +33,12 @@ const formatQuiz = (quiz: any) => {
     ...rest,
     ...(rest.questions ? { questions: rest.questions.map(formatQuestion) } : {}),
     questionCount: _count?.questions ?? 0,
+    // Chapter quizzes are served in sets of subject.questionsPerSet (default 45);
+    // a test series is one set of all questions.
+    questionsPerSet:
+      rest.type === QuizType.TEST_SERIES
+        ? (_count?.questions ?? 0)
+        : (rest.chapter?.subject?.questionsPerSet ?? 45),
   };
 };
 
@@ -194,9 +200,7 @@ export const getQuizzes = async (
       where,
       skip,
       take: limit,
-      orderBy: {
-        createdAt: "desc",
-      },
+      orderBy: [{ order: "asc" }, { createdAt: "desc" }],
       include: quizInclude,
     }),
 
@@ -249,6 +253,7 @@ export const createQuiz = async (data: CreateQuizData) => {
       correctMarks: data.correctMarks,
       wrongMarks: data.wrongMarks,
       skippedMarks: data.skippedMarks,
+      order: data.order,
     },
     include: quizInclude,
   });

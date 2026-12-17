@@ -39,6 +39,8 @@ export const createQuizSchema = z
     wrongMarks: optionalMarks,
     skippedMarks: optionalMarks,
 
+    order: z.coerce.number().int().min(0, "Order cannot be negative").optional(),
+
     isActive: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
@@ -70,6 +72,8 @@ export const updateQuizSchema = z
     correctMarks: optionalMarks,
     wrongMarks: optionalMarks,
     skippedMarks: optionalMarks,
+
+    order: z.coerce.number().int().min(0, "Order cannot be negative").optional(),
 
     isActive: z.boolean().optional(),
   })

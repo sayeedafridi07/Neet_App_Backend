@@ -19,6 +19,7 @@ model User {
   targetYear      Int?
   city            String?
   schoolName      String?
+  profileImageKey String?
   profileComplete Boolean   @default(false)
   isActive        Boolean   @default(true)
   deviceId        String?
@@ -182,6 +183,9 @@ model Quiz {
   description String?
 
   type QuizType
+
+  // Display order among quizzes (ascending); ties fall back to newest first
+  order Int @default(0)
 
   chapterId String?
   chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)

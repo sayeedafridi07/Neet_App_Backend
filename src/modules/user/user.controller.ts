@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import * as userService from "./user.service.js";
 import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { getUsersSchema } from "./user.schema.js";
+import { getUploadedFile, IMAGE_FIELD_NAME } from "../../config/multer.js";
 
 // export const getUsers = async (
 //   req: Request,
@@ -173,8 +174,38 @@ export const getMe = async (
       city: user.city,
       schoolName: user.schoolName,
       profileComplete: user.profileComplete,
+      profileImageUrl: profile?.profileImageUrl ?? null,
       isPremium: profile?.isPremium ?? false,
       subscription: profile?.subscription ?? null,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateMe = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const user = await userService.updateProfile(
+      req.user.id,
+      req.body,
+      getUploadedFile(req, IMAGE_FIELD_NAME),
+    );
+
+    return sendResponse(res, 200, true, "Profile updated successfully", {
+      id: user.id,
+      phone: user.phone,
+      name: user.name,
+      targetYear: user.targetYear,
+      city: user.city,
+      schoolName: user.schoolName,
+      profileComplete: user.profileComplete,
+      profileImageUrl: user.profileImageUrl,
+      isPremium: user.isPremium,
+      subscription: user.subscription,
     });
   } catch (error) {
     next(error);

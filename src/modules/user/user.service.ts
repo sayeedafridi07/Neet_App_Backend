@@ -1,6 +1,15 @@
 import prisma from "../../config/prisma.js";
 import { AppError } from "../../utils/app-error.js";
-import type { CreateUserData, UpdateUserData } from "./user.schema.js";
+import {
+  getImageKey,
+  getUploadUrl,
+  removeUploadedFile,
+} from "../../config/multer.js";
+import type {
+  CreateUserData,
+  UpdateProfileData,
+  UpdateUserData,
+} from "./user.schema.js";
 
 const subscriptionSelect = {
   id: true,
@@ -30,13 +39,20 @@ export const activeSubscriptionInclude = () => {
   };
 };
 
-export const withPremium = <T extends { subscriptions: unknown[] }>(
+export const withPremium = <
+  T extends { subscriptions: unknown[]; profileImageKey?: string | null },
+>(
   user: T,
 ) => {
-  const { subscriptions, ...rest } = user;
+  const { subscriptions, profileImageKey, ...rest } = user;
   const subscription = subscriptions[0] ?? null;
 
-  return { ...rest, isPremium: subscription !== null, subscription };
+  return {
+    ...rest,
+    profileImageUrl: profileImageKey ? getUploadUrl(profileImageKey) : null,
+    isPremium: subscription !== null,
+    subscription,
+  };
 };
 
 // export const getUsers = async () => {
@@ -261,4 +277,57 @@ export const deleteUser = async (id: string) => {
       id,
     },
   });
+
+  if (user.profileImageKey) {
+    await removeUploadedFile(user.profileImageKey);
+  }
+};
+
+export const updateProfile = async (
+  id: string,
+  data: UpdateProfileData,
+  image?: Express.Multer.File,
+) => {
+  const newImageKey = image ? getImageKey(image) : undefined;
+  const { removeProfileImage, ...fields } = data;
+
+  if (!image && !removeProfileImage && Object.keys(fields).length === 0) {
+    throw new AppError(400, "At least one field is required");
+  }
+
+  let updated;
+
+  try {
+    const user = await prisma.user.findUnique({ where: { id } });
+
+    if (!user) {
+      throw new AppError(404, "User not found");
+    }
+
+    const profileImageKey = newImageKey
+      ? newImageKey
+      : removeProfileImage
+        ? null
+        : undefined;
+
+    updated = await prisma.user.update({
+      where: { id },
+      omit: { accessToken: true },
+      include: activeSubscriptionInclude(),
+      data: { ...fields, profileImageKey },
+    });
+
+    if (user.profileImageKey && user.profileImageKey !== updated.profileImageKey) {
+      await removeUploadedFile(user.profileImageKey);
+    }
+  } catch (error) {
+    // The new image is already in R2; drop it if it never got referenced.
+    if (newImageKey && !updated) {
+      await removeUploadedFile(newImageKey);
+    }
+
+    throw error;
+  }
+
+  return withPremium(updated);
 };
