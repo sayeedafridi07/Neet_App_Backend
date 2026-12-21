@@ -31,9 +31,6 @@ export const adminLogin = async (email: string, password: string) => {
     const token = jwt.sign(
       { userId: admin.id, email: admin.email, type: admin.role },
       process.env.JWT_SECRET as string,
-      {
-        expiresIn: process.env.JWT_EXPIRES_IN || "1d",
-      } as jwt.SignOptions,
     );
 
     await prisma.admin.update({
@@ -137,9 +134,6 @@ export const verifyOtp = async (
       type: "STUDENT",
     },
     process.env.JWT_SECRET as string,
-    {
-      expiresIn: process.env.JWT_EXPIRES_IN || "1d",
-    } as jwt.SignOptions,
   );
 
   user = await prisma.user.update({
