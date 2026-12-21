@@ -1,15 +1,13 @@
 import { z } from "zod";
 import { formBoolean } from "../../utils/form.js";
 
+// Title is optional here: the service requires a title or an image upload
 export const createKeywordRevisionSchema = z.object({
-  title: z.string().trim().min(1, "Title is required"),
+  title: z.string().trim().min(1, "Title cannot be empty").optional(),
 
   description: z.string().trim().optional(),
 
-  duration: z.coerce
-    .number()
-    .int()
-    .min(1, "Duration must be a positive number of seconds"),
+  pageReference: z.string().trim().optional(),
 
   order: z.coerce.number().int().min(1, "Sort order must be a positive integer"),
 
@@ -18,18 +16,14 @@ export const createKeywordRevisionSchema = z.object({
   chapterId: z.uuid("Invalid chapter ID"),
 });
 
-// Emptiness is checked in the service, since an upload alone is a valid update
+// Emptiness is checked in the service, since an image upload alone is a valid update
 export const updateKeywordRevisionSchema = z
   .object({
     title: z.string().trim().min(1, "Title is required").optional(),
 
     description: z.string().trim().optional(),
 
-    duration: z.coerce
-      .number()
-      .int()
-      .min(1, "Duration must be a positive number of seconds")
-      .optional(),
+    pageReference: z.string().trim().optional(),
 
     order: z.coerce
       .number()

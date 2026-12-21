@@ -200,7 +200,7 @@ export const getQuizzes = async (
       where,
       skip,
       take: limit,
-      orderBy: [{ order: "asc" }, { createdAt: "desc" }],
+      orderBy: [{ order: "asc" }, { chapter: { order: "asc" } }, { createdAt: "asc" }],
       include: quizInclude,
     }),
 

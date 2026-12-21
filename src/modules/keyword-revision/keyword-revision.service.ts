@@ -5,13 +5,17 @@ import { AppError } from "../../utils/app-error.js";
 import { generateSlug } from "../../utils/slug.js";
 
 import {
-  getAudioKey,
   getImageKey,
   getUploadUrl,
   removeUploadedFile,
+  saveImageBuffer,
+  type DocumentKind,
 } from "../../config/multer.js";
 
-import { parseKeywordRevisionsFromXlsx } from "./keyword-revision.import.js";
+import {
+  parseKeywordRevisionsFromDocx,
+  parseKeywordRevisionsFromXlsx,
+} from "./keyword-revision.import.js";
 
 import type {
   CreateKeywordRevisionData,
@@ -20,18 +24,14 @@ import type {
 
 type KeywordRevisionPatch = Omit<UpdateKeywordRevisionData, "removeImage"> & {
   slug?: string;
-  audioKey?: string;
   imageKey?: string | null;
 };
 
 const formatKeywordRevision = (keywordRevision: any) => {
-  const { audioKey, imageKey, ...revision } = keywordRevision;
+  const { imageKey, ...revision } = keywordRevision;
 
   return {
     ...revision,
-    // Imported keywords carry a placeholder key with no file behind it.
-    audioUrl:
-      audioKey === PLACEHOLDER_AUDIO_KEY ? null : getUploadUrl(audioKey),
     imageUrl: imageKey ? getUploadUrl(imageKey) : null,
   };
 };
@@ -70,6 +70,12 @@ export const getKeywordRevisions = async (
             },
             {
               description: {
+                contains: search,
+                mode: "insensitive" as const,
+              },
+            },
+            {
+              pageReference: {
                 contains: search,
                 mode: "insensitive" as const,
               },
@@ -123,14 +129,12 @@ export const getKeywordRevisionById = async (id: string, activeOnly = false) => 
 
 export const createKeywordRevision = async (
   data: CreateKeywordRevisionData,
-  file?: Express.Multer.File,
   image?: Express.Multer.File,
 ) => {
-  if (!file) {
-    throw new AppError(400, "Audio file is required");
+  if (!data.title && !image) {
+    throw new AppError(400, "Either a title or an image is required");
   }
 
-  const audioKey = getAudioKey(file);
   const imageKey = image ? getImageKey(image) : undefined;
 
   try {
@@ -144,15 +148,16 @@ export const createKeywordRevision = async (
       throw new AppError(404, "Chapter not found");
     }
 
-    const slug = generateSlug(data.title);
+    const slug = data.title ? generateSlug(data.title) : null;
 
-    const existingRevision =
-      await prisma.keywordRevision.findFirst({
-        where: {
-          chapterId: data.chapterId,
-          slug,
-        },
-      });
+    const existingRevision = slug
+      ? await prisma.keywordRevision.findFirst({
+          where: {
+            chapterId: data.chapterId,
+            slug,
+          },
+        })
+      : null;
 
     if (existingRevision) {
       throw new AppError(
@@ -167,9 +172,8 @@ export const createKeywordRevision = async (
           title: data.title,
           slug,
           description: data.description,
-          audioKey,
+          pageReference: data.pageReference,
           imageKey,
-          duration: data.duration,
           order: data.order,
           isActive: data.isActive,
           chapterId: data.chapterId,
@@ -178,8 +182,6 @@ export const createKeywordRevision = async (
 
     return formatKeywordRevision(keywordRevision);
   } catch (error) {
-    await removeUploadedFile(audioKey);
-
     if (imageKey) {
       await removeUploadedFile(imageKey);
     }
@@ -191,15 +193,11 @@ export const createKeywordRevision = async (
 export const updateKeywordRevision = async (
   id: string,
   data: UpdateKeywordRevisionData,
-  file?: Express.Multer.File,
   image?: Express.Multer.File,
 ) => {
-  const newAudioKey = file
-    ? getAudioKey(file)
-    : undefined;
   const newImageKey = image ? getImageKey(image) : undefined;
 
-  if (!file && !image && Object.keys(data).length === 0) {
+  if (!image && Object.keys(data).length === 0) {
     throw new AppError(400, "At least one field is required");
   }
 
@@ -249,14 +247,18 @@ export const updateKeywordRevision = async (
       patch.slug = slug;
     }
 
-    if (newAudioKey) {
-      patch.audioKey = newAudioKey;
-    }
-
     if (newImageKey) {
       patch.imageKey = newImageKey;
     } else if (removeImage) {
       patch.imageKey = null;
+    }
+
+    const finalTitle = patch.title ?? keywordRevision.title;
+    const finalImageKey =
+      patch.imageKey === undefined ? keywordRevision.imageKey : patch.imageKey;
+
+    if (!finalTitle && !finalImageKey) {
+      throw new AppError(400, "Either a title or an image is required");
     }
 
     const updated =
@@ -273,23 +275,8 @@ export const updateKeywordRevision = async (
       await removeUploadedFile(keywordRevision.imageKey);
     }
 
-    // Delete old file only after DB update succeeds
-    if (
-      newAudioKey &&
-      keywordRevision.audioKey !== newAudioKey
-    ) {
-      await removeUploadedFile(
-        keywordRevision.audioKey,
-      );
-    }
-
     return formatKeywordRevision(updated);
   } catch (error) {
-    // Only delete newly uploaded file if DB update failed
-    if (newAudioKey && !updateSuccessful) {
-      await removeUploadedFile(newAudioKey);
-    }
-
     if (newImageKey && !updateSuccessful) {
       await removeUploadedFile(newImageKey);
     }
@@ -345,8 +332,6 @@ export const deleteKeywordRevision = async (
     },
   });
 
-  await removeUploadedFile(keywordRevision.audioKey);
-
   if (keywordRevision.imageKey) {
     await removeUploadedFile(keywordRevision.imageKey);
   }
@@ -392,13 +377,11 @@ export const getStudentKeywordRevisions = async (
   }));
 };
 
-// Imported keywords have no audio yet. The key sits outside the managed
-// audio/ folder so removeUploadedFile never deletes it; replace it later by
-// uploading real audio through PATCH /:id.
-export const PLACEHOLDER_AUDIO_KEY = "placeholder/keyword-revision.mp3";
-const PLACEHOLDER_DURATION = 1;
-
-export const importKeywordRevisions = async (chapterId: string, buffer: Buffer) => {
+export const importKeywordRevisions = async (
+  chapterId: string,
+  buffer: Buffer,
+  kind: DocumentKind,
+) => {
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
     select: { id: true },
@@ -411,16 +394,24 @@ export const importKeywordRevisions = async (chapterId: string, buffer: Buffer) 
   let parsed;
 
   try {
-    parsed = await parseKeywordRevisionsFromXlsx(buffer);
+    parsed =
+      kind === "xlsx"
+        ? await parseKeywordRevisionsFromXlsx(buffer)
+        : await parseKeywordRevisionsFromDocx(buffer);
   } catch (error) {
     throw new AppError(
       400,
-      `Could not read the spreadsheet. ${error instanceof Error ? error.message : ""}`.trim(),
+      `Could not read the ${kind === "xlsx" ? "spreadsheet" : "document"}. ${error instanceof Error ? error.message : ""}`.trim(),
     );
   }
 
   if (!parsed.length) {
-    throw new AppError(400, "No keywords found in the first sheet");
+    throw new AppError(
+      400,
+      kind === "xlsx"
+        ? "No keywords found in the first sheet"
+        : 'No keywords found. Start each keyword with "1." or "Key term:"',
+    );
   }
 
   const total = parsed.length;
@@ -431,41 +422,46 @@ export const importKeywordRevisions = async (chapterId: string, buffer: Buffer) 
     select: { slug: true, order: true },
   });
 
-  const usedSlugs = new Set(existing.map((revision) => revision.slug));
+  const usedSlugs = new Set(
+    existing.flatMap((revision) => (revision.slug ? [revision.slug] : [])),
+  );
   let nextOrder = Math.max(0, ...existing.map((revision) => revision.order)) + 1;
 
   const rows = [];
 
   for (const entry of parsed) {
-    const preview = entry.title.slice(0, 80);
+    const preview = (entry.title || "(image)").slice(0, 80);
 
     if (entry.error) {
       skipped.push({ index: entry.index, preview, error: entry.error });
       continue;
     }
 
-    const slug = generateSlug(entry.title);
+    // Image-only keywords have no title, so no slug to clash on.
+    const slug = entry.title ? generateSlug(entry.title) : null;
 
-    if (usedSlugs.has(slug)) {
+    if (slug && usedSlugs.has(slug)) {
       skipped.push({
         index: entry.index,
         preview,
-        error: `Row ${entry.rowNumber}: keyword already exists in this chapter`,
+        error: `${kind === "xlsx" ? "Row" : "Paragraph"} ${entry.rowNumber}: keyword already exists in this chapter`,
       });
       continue;
     }
 
-    usedSlugs.add(slug);
+    if (slug) {
+      usedSlugs.add(slug);
+    }
 
     const order = entry.order ?? nextOrder;
     nextOrder = Math.max(nextOrder, order + 1);
 
     rows.push({
-      title: entry.title,
+      title: entry.title || null,
       slug,
+      image: entry.image,
       description: entry.description,
-      audioKey: PLACEHOLDER_AUDIO_KEY,
-      duration: entry.duration ?? PLACEHOLDER_DURATION,
+      pageReference: entry.pageReference,
       order,
       chapterId,
     });
@@ -479,7 +475,30 @@ export const importKeywordRevisions = async (chapterId: string, buffer: Buffer) 
     );
   }
 
-  const created = await prisma.keywordRevision.createManyAndReturn({ data: rows });
+  // Images are written only once the keywords are validated, and removed
+  // again if the keywords cannot be saved.
+  const savedKeys: string[] = [];
+  let created;
+
+  try {
+    const data = [];
+
+    for (const { image, ...row } of rows) {
+      let imageKey: string | undefined;
+
+      if (image) {
+        imageKey = await saveImageBuffer(image.buffer, image.contentType);
+        savedKeys.push(imageKey);
+      }
+
+      data.push({ ...row, imageKey });
+    }
+
+    created = await prisma.keywordRevision.createManyAndReturn({ data });
+  } catch (error) {
+    await Promise.all(savedKeys.map((key) => removeUploadedFile(key)));
+    throw error;
+  }
 
   return {
     total,
@@ -505,7 +524,7 @@ export const bulkUpdateStatus = async (ids: string[], isActive: boolean) => {
 export const bulkDeleteKeywordRevisions = async (ids: string[]) => {
   const keywordRevisions = await prisma.keywordRevision.findMany({
     where: { id: { in: ids } },
-    select: { id: true, audioKey: true, imageKey: true },
+    select: { id: true, imageKey: true },
   });
 
   if (keywordRevisions.length === 0) {
@@ -518,10 +537,9 @@ export const bulkDeleteKeywordRevisions = async (ids: string[]) => {
 
   // Files are removed only after the rows are gone
   await Promise.all(
-    keywordRevisions.flatMap(({ audioKey, imageKey }) => [
-      removeUploadedFile(audioKey),
-      ...(imageKey ? [removeUploadedFile(imageKey)] : []),
-    ]),
+    keywordRevisions.flatMap(({ imageKey }) =>
+      imageKey ? [removeUploadedFile(imageKey)] : [],
+    ),
   );
 
   return { deleted: count, requested: ids.length };

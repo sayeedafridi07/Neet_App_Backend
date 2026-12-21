@@ -16,7 +16,7 @@ import {
 import { authMiddleware } from "../../middlewares/auth.middleware.js";
 import { allowRoles } from "../../middlewares/allow-role.middleware.js";
 import { validate } from "../../middlewares/validate.middleware.js";
-import { handleAudioUpload, handleDocumentUpload } from "../../config/multer.js";
+import { handleImageUpload, handleDocumentUpload } from "../../config/multer.js";
 
 import {
   createKeywordRevisionSchema,
@@ -42,12 +42,12 @@ router.get("/:id", getKeywordRevisionById);
 router.post(
   "/",
   allowRoles("ADMIN", "SUPER_ADMIN"),
-  handleAudioUpload,
+  handleImageUpload,
   validate(createKeywordRevisionSchema),
   createKeywordRevision,
 );
 
-// Bulk create from an .xlsx sheet; audio is a placeholder until uploaded
+// Bulk create from a .docx document or an .xlsx sheet
 router.post(
   "/import",
   allowRoles("ADMIN", "SUPER_ADMIN"),
@@ -66,7 +66,7 @@ router.patch(
 router.patch(
   "/:id",
   allowRoles("ADMIN", "SUPER_ADMIN"),
-  handleAudioUpload,
+  handleImageUpload,
   validate(updateKeywordRevisionSchema),
   updateKeywordRevision,
 );

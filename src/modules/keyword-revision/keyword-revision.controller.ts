@@ -10,7 +10,6 @@ import {
 } from "./keyword-revision.schema.js";
 import { AppError } from "../../utils/app-error.js";
 import {
-  AUDIO_FIELD_NAME,
   IMAGE_FIELD_NAME,
   discardUploadedFiles,
   getDocumentKind,
@@ -79,7 +78,6 @@ export const createKeywordRevision = async (
   try {
     const keywordRevision = await keywordRevisionService.createKeywordRevision(
       req.body,
-      getUploadedFile(req, AUDIO_FIELD_NAME),
       getUploadedFile(req, IMAGE_FIELD_NAME),
     );
 
@@ -99,7 +97,6 @@ export const updateKeywordRevision = async (
     const keywordRevision = await keywordRevisionService.updateKeywordRevision(
       req.params.id,
       req.body,
-      getUploadedFile(req, AUDIO_FIELD_NAME),
       getUploadedFile(req, IMAGE_FIELD_NAME),
     );
 
@@ -182,11 +179,13 @@ export const importKeywordRevisions = async (
 ) => {
   try {
     if (!req.file) {
-      throw new AppError(400, 'Upload a .xlsx file as "file"');
+      throw new AppError(400, 'Upload a .docx or .xlsx file as "file"');
     }
 
-    if (getDocumentKind(req.file.mimetype, req.file.originalname) !== "xlsx") {
-      throw new AppError(415, "Only .xlsx files are supported");
+    const kind = getDocumentKind(req.file.mimetype, req.file.originalname);
+
+    if (!kind) {
+      throw new AppError(415, "Only .docx and .xlsx files are supported");
     }
 
     const body = importKeywordRevisionsSchema.safeParse(req.body);
@@ -200,6 +199,7 @@ export const importKeywordRevisions = async (
     const result = await keywordRevisionService.importKeywordRevisions(
       chapterId,
       req.file.buffer,
+      kind,
     );
 
     return sendResponse(

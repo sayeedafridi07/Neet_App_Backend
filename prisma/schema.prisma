@@ -151,13 +151,13 @@ model AudioLecture {
 
 model KeywordRevision {
   id          String  @id @default(uuid())
-  title       String
-  slug        String
+  // A keyword needs a title, an image, or both
+  title       String?
+  slug        String?
   description String?
+  pageReference String?
 
-  audioKey String
   imageKey String?
-  duration Int
   order    Int
 
   chapterId String
