@@ -1,6 +1,18 @@
 import type { NextFunction, Request, Response } from "express";
 import { sendResponse } from "../../utils/response.js";
+import { AppError } from "../../utils/app-error.js";
 import * as authService from "./auth.service.js";
+
+// Students are bound to one device, so login and registration must send its id
+const getDeviceId = (req: Request): string => {
+  const deviceId = req.headers["x-device-id"];
+
+  if (typeof deviceId !== "string" || !deviceId.trim()) {
+    throw new AppError(400, "x-device-id header is required");
+  }
+
+  return deviceId;
+};
 
 export const adminLogin = async (
   req: Request,
@@ -67,7 +79,7 @@ export const verifyOtp = async (
 ) => {
   try {
     const { otp, reqId } = req.body;
-    const deviceId = req.headers["x-device-id"] as string;
+    const deviceId = getDeviceId(req);
     const result = await authService.verifyOtp(
       req.appId!,
       otp,
@@ -88,7 +100,7 @@ export const register = async (
 ) => {
   try {
     const { name, targetYear, city, schoolName } = req.body;
-    const deviceId = req.headers["x-device-id"] as string;
+    const deviceId = getDeviceId(req);
     const userId = req.user?.id as string;
 
     const result = await authService.register(

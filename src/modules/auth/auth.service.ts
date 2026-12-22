@@ -121,7 +121,9 @@ export const verifyOtp = async (
         id: user.id,
       },
       data: {
-        deviceId: user.deviceId ?? deviceId,
+        // Users who haven't registered yet get their device bound in register
+        deviceId:
+          user.deviceId ?? (user.profileComplete ? deviceId : undefined),
         lastActiveAt: new Date(),
       },
     });

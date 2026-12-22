@@ -22,7 +22,7 @@ List endpoints accept `?page=1&limit=20&search=…` (`limit` max 100) and return
 | Header | Required for | Notes |
 |---|---|---|
 | `Authorization: Bearer <accessToken>` | All protected routes | JWT. Only the **latest** token is valid (stored on the user/admin row), so logging in again invalidates older sessions. |
-| `x-device-id: <device id>` | Students | Bound on first login/register. Requests from a different device get `401 Unauthorized device detected` until an admin calls *reset-device*. |
+| `x-device-id: <device id>` | Students | Bound at `register` for new users, or at `verify-otp` for registered users (`profileComplete: true`) with no device bound. `verify-otp` and `register` return `400` if it is missing. Requests from a different device get `401 Unauthorized device detected` until an admin calls *reset-device*. |
 | `x-app: <app slug>` | Admins on app-specific routes; student `send-otp` and `verify-otp` | The app to work on, e.g. `neet-gu`. `400` if missing, `404` if unknown, `403` if the app is inactive or not assigned to the admin. Ignored for logged-in students, whose app comes from their account (also `403` if inactive). Not needed for admin login, `/admins` and `/apps`. |
 
 ### Roles
@@ -186,7 +186,7 @@ Admins can only view; every change is `SUPER_ADMIN` only. Responses include the 
 | POST | `/users` | `{ phone, name?, targetYear?, city?, schoolName?, profileComplete? }` |
 | PATCH | `/users/:id` | any of the create fields (≥1 required) |
 | PATCH | `/users/:id/status` | — (toggles `isActive`) |
-| PATCH | `/users/:id/reset-device` | — (clears bound `deviceId`) |
+| PATCH | `/users/:id/reset-device` | — (clears bound `deviceId` and ends the student's current session) |
 | DELETE | `/users/:id` | SA only |
 
 ### 4.4 Subjects — `/subjects` (A)

@@ -265,6 +265,8 @@ export const resetDevice = async (appId: string, id: string) => {
     include: activeSubscriptionInclude(),
     data: {
       deviceId: null,
+      // End the old device's session so it can't keep using the account
+      accessToken: null,
     },
   });
 
