@@ -17,7 +17,14 @@ export const getChapters = async (
 
     const { page, limit, search, classId, subjectId } = query.data;
 
-    const result = await chapterService.getChapters(page, limit, search, classId, subjectId);
+    const result = await chapterService.getChapters(
+      req.appId!,
+      page,
+      limit,
+      search,
+      classId,
+      subjectId,
+    );
 
     return sendResponse(res, 200, true, "Chapters retrieved successfully", result);
   } catch (error) {
@@ -31,7 +38,10 @@ export const getChapterById = async (
   next: NextFunction,
 ) => {
   try {
-    const chapter = await chapterService.getChapterById(req.params.id);
+    const chapter = await chapterService.getChapterById(
+      req.appId!,
+      req.params.id,
+    );
 
     if (!chapter) {
       return sendResponse(res, 404, true, "Chapter not found");
@@ -49,7 +59,10 @@ export const getChapterBySlug = async (
   next: NextFunction,
 ) => {
   try {
-    const chapter = await chapterService.getChapterBySlug(req.params.slug);
+    const chapter = await chapterService.getChapterBySlug(
+      req.appId!,
+      req.params.slug,
+    );
 
     if (!chapter) {
       return sendResponse(res, 404, true, "Chapter not found");
@@ -67,7 +80,7 @@ export const createChapter = async (
   next: NextFunction,
 ) => {
   try {
-    const chapter = await chapterService.createChapter(req.body);
+    const chapter = await chapterService.createChapter(req.appId!, req.body);
 
     return sendResponse(res, 201, true, "Chapter created successfully", chapter);
   } catch (error) {
@@ -81,7 +94,11 @@ export const updateChapter = async (
   next: NextFunction,
 ) => {
   try {
-    const chapter = await chapterService.updateChapter(req.params.id, req.body);
+    const chapter = await chapterService.updateChapter(
+      req.appId!,
+      req.params.id,
+      req.body,
+    );
 
     return sendResponse(res, 200, true, "Chapter updated successfully", chapter);
   } catch (error) {
@@ -95,7 +112,7 @@ export const deleteChapter = async (
   next: NextFunction,
 ) => {
   try {
-    await chapterService.deleteChapter(req.params.id);
+    await chapterService.deleteChapter(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "Chapter deleted successfully");
   } catch (error) {

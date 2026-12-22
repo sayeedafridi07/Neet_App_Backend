@@ -116,10 +116,11 @@ function formatQuestion(question: any) {
   };
 }
 
-const assertChapterExists = async (chapterId: string) => {
+const assertChapterExists = async (appId: string, chapterId: string) => {
   const chapter = await prisma.chapter.findUnique({
     where: {
       id: chapterId,
+      appId,
     },
     select: {
       id: true,
@@ -151,6 +152,7 @@ const getNextQuestionOrder = async (quizId: string) => {
 
 // main apis
 export const getQuizzes = async (
+  appId: string,
   page: number,
   limit: number,
   search?: string,
@@ -163,6 +165,7 @@ export const getQuizzes = async (
   const skip = (page - 1) * limit;
 
   const where = {
+    appId,
     ...(chapterId ? { chapterId } : {}),
     ...(type ? { type } : {}),
     ...(classId || subjectId
@@ -221,10 +224,11 @@ export const getQuizzes = async (
   };
 };
 
-export const getQuizById = async (id: string, activeOnly = false) => {
+export const getQuizById = async (appId: string, id: string, activeOnly = false) => {
   const quiz = await prisma.quiz.findFirst({
     where: {
       id,
+      appId,
       ...(activeOnly ? { isActive: true } : {}),
     },
 
@@ -238,13 +242,14 @@ export const getQuizById = async (id: string, activeOnly = false) => {
   return formatQuiz(quiz);
 };
 
-export const createQuiz = async (data: CreateQuizData) => {
+export const createQuiz = async (appId: string, data: CreateQuizData) => {
   if (data.chapterId) {
-    await assertChapterExists(data.chapterId);
+    await assertChapterExists(appId, data.chapterId);
   }
 
   const quiz = await prisma.quiz.create({
     data: {
+      appId,
       title: data.title,
       description: data.description,
       type: data.type,
@@ -261,10 +266,11 @@ export const createQuiz = async (data: CreateQuizData) => {
   return formatQuiz(quiz);
 };
 
-export const updateQuiz = async (id: string, data: UpdateQuizData) => {
+export const updateQuiz = async (appId: string, id: string, data: UpdateQuizData) => {
   const quiz = await prisma.quiz.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -277,7 +283,7 @@ export const updateQuiz = async (id: string, data: UpdateQuizData) => {
   };
 
   if (data.chapterId) {
-    await assertChapterExists(data.chapterId);
+    await assertChapterExists(appId, data.chapterId);
   }
 
   const nextType = data.type ?? quiz.type;
@@ -291,6 +297,7 @@ export const updateQuiz = async (id: string, data: UpdateQuizData) => {
   const updated = await prisma.quiz.update({
     where: {
       id,
+      appId,
     },
     data: patch,
     include: quizInclude,
@@ -299,10 +306,11 @@ export const updateQuiz = async (id: string, data: UpdateQuizData) => {
   return formatQuiz(updated);
 };
 
-export const deleteQuiz = async (id: string) => {
+export const deleteQuiz = async (appId: string, id: string) => {
   const quiz = await prisma.quiz.findUnique({
     where: {
       id,
+      appId,
     },
     include: {
       questions: {
@@ -339,6 +347,7 @@ export const deleteQuiz = async (id: string) => {
     prisma.quiz.delete({
       where: {
         id,
+        appId,
       },
     }),
   ]);
@@ -347,6 +356,7 @@ export const deleteQuiz = async (id: string) => {
 };
 
 export const getQuestions = async (
+  appId: string,
   quizId: string,
   page: number,
   limit: number,
@@ -356,6 +366,7 @@ export const getQuestions = async (
   const quiz = await prisma.quiz.findFirst({
     where: {
       id: quizId,
+      appId,
       ...(isActive === undefined ? {} : { isActive }),
     },
     select: {
@@ -370,6 +381,7 @@ export const getQuestions = async (
   const skip = (page - 1) * limit;
 
   const where = {
+    appId,
     quizId,
     ...(isActive === undefined ? {} : { isActive }),
 
@@ -418,6 +430,7 @@ export const getQuestions = async (
 };
 
 export const getQuestionById = async (
+  appId: string,
   quizId: string,
   questionId: string,
   activeOnly = false,
@@ -426,6 +439,7 @@ export const getQuestionById = async (
     where: {
       id: questionId,
       quizId,
+      appId,
       // Students need both the question and its quiz to be active
       ...(activeOnly ? { isActive: true, quiz: { isActive: true } } : {}),
     },
@@ -500,6 +514,7 @@ const assertOptionsHaveContent = (
 };
 
 export const createQuestion = async (
+  appId: string,
   quizId: string,
   data: CreateQuestionData,
   images: QuestionImages,
@@ -507,7 +522,7 @@ export const createQuestion = async (
   const imageKeys = getQuestionImageKeys(images);
 
   try {
-    return await insertQuestion(quizId, data, imageKeys);
+    return await insertQuestion(appId, quizId, data, imageKeys);
   } catch (error) {
     await Promise.all(allImageKeys(imageKeys).map(removeUploadedFile));
 
@@ -516,6 +531,7 @@ export const createQuestion = async (
 };
 
 const insertQuestion = async (
+  appId: string,
   quizId: string,
   data: CreateQuestionData,
   imageKeys: QuestionImageKeys,
@@ -535,6 +551,7 @@ const insertQuestion = async (
   const quiz = await prisma.quiz.findUnique({
     where: {
       id: quizId,
+      appId,
     },
     select: {
       id: true,
@@ -560,6 +577,7 @@ const insertQuestion = async (
 
   const question = await prisma.question.create({
     data: {
+      appId,
       question: data.question,
       questionHash,
       explanation: data.explanation,
@@ -597,6 +615,7 @@ const insertQuestion = async (
 };
 
 export const updateQuestion = async (
+  appId: string,
   quizId: string,
   questionId: string,
   data: UpdateQuestionData,
@@ -614,6 +633,7 @@ export const updateQuestion = async (
 
   try {
     ({ previous, updated } = await applyQuestionUpdate(
+      appId,
       quizId,
       questionId,
       data,
@@ -681,6 +701,7 @@ const getNumericalFields = (
 };
 
 const applyQuestionUpdate = async (
+  appId: string,
   quizId: string,
   questionId: string,
   data: UpdateQuestionData,
@@ -690,6 +711,7 @@ const applyQuestionUpdate = async (
     where: {
       id: questionId,
       quizId,
+      appId,
     },
     include: {
       options: {
@@ -801,6 +823,7 @@ const applyQuestionUpdate = async (
 // Valid questions are imported and the rest are skipped and listed in the
 // result. The file is only rejected when none of its questions can be used.
 export const importQuestions = async (
+  appId: string,
   quizId: string,
   buffer: Buffer,
   kind: DocumentKind = "docx",
@@ -808,6 +831,7 @@ export const importQuestions = async (
   const quiz = await prisma.quiz.findUnique({
     where: {
       id: quizId,
+      appId,
     },
     select: {
       id: true,
@@ -955,6 +979,7 @@ export const importQuestions = async (
   // round trip per row and outlives the transaction on large files.
   const rows = parsed.map(({ data }, index) => ({
     id: randomUUID(),
+    appId,
     question: data!.question,
     questionHash: uniqueHashes[index]!,
     explanation: data!.explanation,
@@ -1057,11 +1082,12 @@ export const importQuestions = async (
   };
 };
 
-export const deleteQuestion = async (quizId: string, questionId: string) => {
+export const deleteQuestion = async (appId: string, quizId: string, questionId: string) => {
   const question = await prisma.question.findFirst({
     where: {
       id: questionId,
       quizId,
+      appId,
     },
     select: {
       id: true,
@@ -1097,12 +1123,13 @@ export const deleteQuestion = async (quizId: string, questionId: string) => {
 
 // Ids outside the given quiz are ignored
 export const bulkUpdateQuestionStatus = async (
+  appId: string,
   quizId: string,
   ids: string[],
   isActive: boolean,
 ) => {
   const { count } = await prisma.question.updateMany({
-    where: { quizId, id: { in: ids } },
+    where: { appId, quizId, id: { in: ids } },
     data: { isActive },
   });
 
@@ -1113,9 +1140,9 @@ export const bulkUpdateQuestionStatus = async (
   return { updated: count, requested: ids.length, isActive };
 };
 
-export const bulkDeleteQuestions = async (quizId: string, ids: string[]) => {
+export const bulkDeleteQuestions = async (appId: string, quizId: string, ids: string[]) => {
   const questions = await prisma.question.findMany({
-    where: { quizId, id: { in: ids } },
+    where: { appId, quizId, id: { in: ids } },
     select: {
       id: true,
       imageKey: true,

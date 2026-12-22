@@ -9,7 +9,7 @@ export const createTicket = async (
   next: NextFunction,
 ) => {
   try {
-    const ticket = await supportService.createTicket(req.user.id, req.body);
+    const ticket = await supportService.createTicket(req.appId!, req.user.id, req.body);
 
     return sendResponse(
       res,
@@ -55,7 +55,7 @@ export const getTickets = async (
       return sendValidationError(res, query.error);
     }
 
-    const result = await supportService.getTickets(query.data);
+    const result = await supportService.getTickets(req.appId!, query.data);
 
     return sendResponse(
       res,
@@ -75,7 +75,7 @@ export const updateTicket = async (
   next: NextFunction,
 ) => {
   try {
-    const ticket = await supportService.updateTicket(req.params.id, req.body);
+    const ticket = await supportService.updateTicket(req.appId!, req.params.id, req.body);
 
     return sendResponse(
       res,

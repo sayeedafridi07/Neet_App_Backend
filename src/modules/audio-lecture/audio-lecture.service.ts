@@ -34,6 +34,7 @@ const formatAudioLecture = (audioLecture: any) => {
 };
 
 export const getAudioLectures = async (
+  appId: string,
   page: number,
   limit: number,
   search?: string,
@@ -45,6 +46,7 @@ export const getAudioLectures = async (
   const skip = (page - 1) * limit;
 
   const where = {
+    appId,
     ...(chapterId ? { chapterId } : {}),
     ...(classId || subjectId
       ? {
@@ -103,10 +105,11 @@ export const getAudioLectures = async (
   };
 };
 
-export const getAudioLectureById = async (id: string, activeOnly = false) => {
+export const getAudioLectureById = async (appId: string, id: string, activeOnly = false) => {
   const audioLecture = await prisma.audioLecture.findFirst({
     where: {
       id,
+      appId,
       ...(activeOnly ? { isActive: true } : {}),
     },
   });
@@ -119,6 +122,7 @@ export const getAudioLectureById = async (id: string, activeOnly = false) => {
 };
 
 export const createAudioLecture = async (
+  appId: string,
   data: CreateAudioLectureData,
   file?: Express.Multer.File,
   image?: Express.Multer.File,
@@ -134,6 +138,7 @@ export const createAudioLecture = async (
     const chapter = await prisma.chapter.findUnique({
       where: {
         id: data.chapterId,
+        appId,
       },
     });
 
@@ -161,6 +166,7 @@ export const createAudioLecture = async (
 
     const audioLecture = await prisma.audioLecture.create({
       data: {
+        appId,
         title: data.title,
         slug,
         description: data.description,
@@ -186,6 +192,7 @@ export const createAudioLecture = async (
 };
 
 export const updateAudioLecture = async (
+  appId: string,
   id: string,
   data: UpdateAudioLectureData,
   file?: Express.Multer.File,
@@ -204,6 +211,7 @@ export const updateAudioLecture = async (
     const audioLecture = await prisma.audioLecture.findUnique({
       where: {
         id,
+        appId,
       },
     });
 
@@ -255,6 +263,7 @@ export const updateAudioLecture = async (
     const updated = await prisma.audioLecture.update({
       where: {
         id,
+        appId,
       },
       data: patch,
     });
@@ -285,10 +294,11 @@ export const updateAudioLecture = async (
   }
 };
 
-export const toggleStatus = async (id: string) => {
+export const toggleStatus = async (appId: string, id: string) => {
   const audioLecture = await prisma.audioLecture.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -299,6 +309,7 @@ export const toggleStatus = async (id: string) => {
   const updated = await prisma.audioLecture.update({
     where: {
       id,
+      appId,
     },
     data: {
       isActive: !audioLecture.isActive,
@@ -308,10 +319,11 @@ export const toggleStatus = async (id: string) => {
   return formatAudioLecture(updated);
 };
 
-export const deleteAudioLecture = async (id: string) => {
+export const deleteAudioLecture = async (appId: string, id: string) => {
   const audioLecture = await prisma.audioLecture.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -322,6 +334,7 @@ export const deleteAudioLecture = async (id: string) => {
   await prisma.audioLecture.delete({
     where: {
       id,
+      appId,
     },
   });
 

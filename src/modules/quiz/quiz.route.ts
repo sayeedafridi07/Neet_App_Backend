@@ -25,6 +25,7 @@ import {
 
 import { handleDocumentUpload, handleQuestionImageUpload } from "../../config/multer.js";
 import { authMiddleware } from "../../middlewares/auth.middleware.js";
+import { appMiddleware } from "../../middlewares/app.middleware.js";
 import { allowRoles } from "../../middlewares/allow-role.middleware.js";
 import { validate } from "../../middlewares/validate.middleware.js";
 import {
@@ -40,8 +41,8 @@ import {
 
 const router = Router();
 
-// Authenticate all requests
-router.use(authMiddleware);
+// Authenticate all requests and resolve the app they work on
+router.use(authMiddleware, appMiddleware);
 
 // Student only: attempting a quiz
 router.get("/student", allowRoles("STUDENT"), getStudentQuizzes);

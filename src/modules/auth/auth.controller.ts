@@ -68,7 +68,12 @@ export const verifyOtp = async (
   try {
     const { otp, reqId } = req.body;
     const deviceId = req.headers["x-device-id"] as string;
-    const result = await authService.verifyOtp(otp, deviceId, reqId);
+    const result = await authService.verifyOtp(
+      req.appId!,
+      otp,
+      deviceId,
+      reqId,
+    );
 
     return sendResponse(res, 200, true, "OTP verified successfully", result);
   } catch (error) {

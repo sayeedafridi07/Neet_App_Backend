@@ -23,9 +23,13 @@ router.use(
 
 router.get("/", getAdmins);
 router.get("/:id", getAdminById);
+
+// Super Admin only: otherwise an admin could promote themselves to every app
+router.use(allowRoles("SUPER_ADMIN"));
+
 router.post("/", validate(createAdminSchema), createAdmin);
 router.patch("/:id", validate(updateAdminSchema), updateAdmin);
 router.patch("/:id/status", toggleStatus);
-router.delete("/:id", allowRoles("SUPER_ADMIN"), deleteAdmin);
+router.delete("/:id", deleteAdmin);
 
 export default router;

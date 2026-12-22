@@ -12,9 +12,68 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Exam {
+  NEET
+  JEE
+}
+
+enum Language {
+  EN
+  GU
+  HI
+}
+
+// One row per mobile app (exam x language). Every tenant-scoped table carries appId.
+model App {
+  id       String   @id @default(uuid())
+  slug     String   @unique
+  name     String
+  exam     Exam
+  language Language
+  isActive Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  adminAccess       AdminAppAccess[]
+  users             User[]
+  subjects          Subject[]
+  academicClasses   AcademicClass[]
+  chapters          Chapter[]
+  audioLectures     AudioLecture[]
+  keywordRevisions  KeywordRevision[]
+  quizzes           Quiz[]
+  questions         Question[]
+  quizAttempts      QuizAttempt[]
+  subscriptionPlans SubscriptionPlan[]
+  subscriptions     Subscription[]
+  payments          Payment[]
+  supportTickets    SupportTicket[]
+  notifications     Notification[]
+  notificationReads NotificationRead[]
+  dailyActivity     UserDailyActivity[]
+
+  @@unique([exam, language])
+}
+
+// Apps an ADMIN may manage. SUPER_ADMIN can access every app without rows here.
+model AdminAppAccess {
+  adminId String
+  admin   Admin  @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  appId   String
+  app     App    @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([adminId, appId])
+  @@index([appId])
+}
+
 model User {
   id              String    @id @default(uuid())
-  phone           String    @unique
+  appId           String
+  app             App       @relation(fields: [appId], references: [id], onDelete: Restrict)
+  phone           String
   name            String?
   targetYear      Int?
   city            String?
@@ -23,7 +82,7 @@ model User {
   profileComplete Boolean   @default(false)
   isActive        Boolean   @default(true)
   deviceId        String?
-  fcmToken        String?   @unique
+  fcmToken        String?
   accessToken     String?
   lastActiveAt    DateTime?
   createdAt       DateTime  @default(now())
@@ -37,22 +96,28 @@ model User {
   notifications     Notification[]
   notificationReads NotificationRead[]
 
-  @@index([createdAt])
-  @@index([lastActiveAt])
+  @@unique([id, appId])
+  @@unique([appId, phone])
+  @@unique([appId, fcmToken])
+  @@index([appId, createdAt])
+  @@index([appId, lastActiveAt])
 }
 
 // One row per user per calendar day (IST) the user made an authenticated request.
 // Powers DAU/WAU/MAU and activity trends.
 model UserDailyActivity {
-  id     String   @id @default(uuid())
+  id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   userId String
-  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User     @relation(fields: [userId, appId], references: [id, appId], onDelete: Cascade)
   date   DateTime @db.Date
 
   createdAt DateTime @default(now())
 
   @@unique([userId, date])
-  @@index([date])
+  @@index([appId, date])
 }
 
 model Admin {
@@ -65,6 +130,8 @@ model Admin {
   accessToken String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+
+  appAccess AdminAppAccess[]
 }
 
 enum AdminRole {
@@ -74,8 +141,11 @@ enum AdminRole {
 
 model Subject {
   id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   name  String
-  slug  String @unique
+  slug  String
   order Int    @default(0)
 
   // Chapter practice: questions per set and the durations a student can pick
@@ -86,12 +156,18 @@ model Subject {
   updatedAt DateTime @updatedAt
 
   chapters Chapter[]
+
+  @@unique([id, appId])
+  @@unique([appId, slug])
 }
 
 model AcademicClass {
   id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   name  String
-  slug  String @unique
+  slug  String
   order Int    @default(0)
 
   isPremium Boolean @default(false)
@@ -100,19 +176,25 @@ model AcademicClass {
   updatedAt DateTime @updatedAt
 
   chapters Chapter[]
+
+  @@unique([id, appId])
+  @@unique([appId, slug])
 }
 
 model Chapter {
   id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   name  String
   slug  String
   order Int
 
   classId String
-  class   AcademicClass @relation(fields: [classId], references: [id])
+  class   AcademicClass @relation(fields: [classId, appId], references: [id, appId])
 
   subjectId String
-  subject   Subject @relation(fields: [subjectId], references: [id])
+  subject   Subject @relation(fields: [subjectId, appId], references: [id, appId])
 
   audioLectures    AudioLecture[]
   keywordRevisions KeywordRevision[]
@@ -121,13 +203,18 @@ model Chapter {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([id, appId])
   @@unique([classId, subjectId, slug])
   @@index([classId])
   @@index([subjectId])
+  @@index([appId])
 }
 
 model AudioLecture {
-  id          String  @id @default(uuid())
+  id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   title       String
   slug        String
   description String?
@@ -138,7 +225,7 @@ model AudioLecture {
   order    Int
 
   chapterId String
-  chapter   Chapter @relation(fields: [chapterId], references: [id])
+  chapter   Chapter @relation(fields: [chapterId, appId], references: [id, appId])
 
   isActive Boolean @default(false)
 
@@ -147,21 +234,25 @@ model AudioLecture {
 
   @@unique([chapterId, slug])
   @@index([chapterId])
+  @@index([appId, isActive])
 }
 
 model KeywordRevision {
-  id          String  @id @default(uuid())
+  id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   // A keyword needs a title, an image, or both
-  title       String?
-  slug        String?
-  description String?
+  title         String?
+  slug          String?
+  description   String?
   pageReference String?
 
   imageKey String?
   order    Int
 
   chapterId String
-  chapter   Chapter @relation(fields: [chapterId], references: [id])
+  chapter   Chapter @relation(fields: [chapterId, appId], references: [id, appId])
 
   isActive Boolean @default(false)
 
@@ -170,6 +261,7 @@ model KeywordRevision {
 
   @@unique([chapterId, slug])
   @@index([chapterId])
+  @@index([appId, isActive])
 }
 
 enum QuizType {
@@ -178,7 +270,10 @@ enum QuizType {
 }
 
 model Quiz {
-  id          String  @id @default(uuid())
+  id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   title       String
   description String?
 
@@ -188,7 +283,9 @@ model Quiz {
   order Int @default(0)
 
   chapterId String?
-  chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  // Restrict (not SetNull): a composite SET NULL would also null the required appId,
+  // so quizzes must be detached (chapterId = null) before their chapter is deleted.
+  chapter   Chapter? @relation(fields: [chapterId, appId], references: [id, appId], onDelete: Restrict)
 
   durationMinutes Int?
 
@@ -205,9 +302,10 @@ model Quiz {
   questions Question[]
   attempts  QuizAttempt[]
 
+  @@unique([id, appId])
   @@index([chapterId])
-  @@index([type])
-  @@index([isActive])
+  @@index([appId, type])
+  @@index([appId, isActive])
 }
 
 enum QuestionType {
@@ -218,8 +316,11 @@ enum QuestionType {
 model Question {
   id String @id @default(uuid())
 
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   quizId String
-  quiz   Quiz   @relation(fields: [quizId], references: [id])
+  quiz   Quiz   @relation(fields: [quizId, appId], references: [id, appId])
 
   question     String
   // sha256 of the normalised question text, used to reject duplicates in a quiz
@@ -246,7 +347,7 @@ model Question {
   @@unique([quizId, order])
   @@unique([quizId, questionHash])
   @@index([quizId])
-  @@index([isActive])
+  @@index([appId, isActive])
 }
 
 model QuestionOption {
@@ -277,11 +378,14 @@ enum QuizAttemptStatus {
 model QuizAttempt {
   id String @id @default(uuid())
 
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   quizId String
-  quiz   Quiz   @relation(fields: [quizId], references: [id], onDelete: Restrict)
+  quiz   Quiz   @relation(fields: [quizId, appId], references: [id, appId], onDelete: Restrict)
 
   userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId, appId], references: [id, appId], onDelete: Cascade)
 
   status QuizAttemptStatus @default(IN_PROGRESS)
 
@@ -314,8 +418,8 @@ model QuizAttempt {
   @@index([quizId])
   @@index([userId])
   @@index([userId, quizId, setNumber])
-  @@index([status])
-  @@index([expiresAt])
+  @@index([appId, status])
+  @@index([appId, expiresAt])
   // Student performance analytics: every analytics query filters on the
   // student's finalized attempts within a submittedAt range
   @@index([userId, status, submittedAt])
@@ -365,7 +469,10 @@ enum PlanValidityType {
 }
 
 model SubscriptionPlan {
-  id          String  @id @default(uuid())
+  id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   name        String
   description String?
 
@@ -392,7 +499,8 @@ model SubscriptionPlan {
 
   subscriptions Subscription[]
 
-  @@index([isActive])
+  @@unique([id, appId])
+  @@index([appId, isActive])
 }
 
 enum SubscriptionStatus {
@@ -405,11 +513,14 @@ enum SubscriptionStatus {
 model Subscription {
   id String @id @default(uuid())
 
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId, appId], references: [id, appId], onDelete: Cascade)
 
   planId String
-  plan   SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  plan   SubscriptionPlan @relation(fields: [planId, appId], references: [id, appId], onDelete: Restrict)
 
   status SubscriptionStatus @default(PENDING)
 
@@ -427,10 +538,11 @@ model Subscription {
 
   payments Payment[]
 
+  @@unique([id, appId])
   @@index([userId])
   @@index([planId])
-  @@index([status])
-  @@index([expiresAt])
+  @@index([appId, status])
+  @@index([appId, expiresAt])
 }
 
 // Lifecycle of a single Razorpay payment attempt:
@@ -457,11 +569,14 @@ enum PaymentStatus {
 model Payment {
   id String @id @default(uuid())
 
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId, appId], references: [id, appId], onDelete: Cascade)
 
   subscriptionId String
-  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  subscription   Subscription @relation(fields: [subscriptionId, appId], references: [id, appId], onDelete: Cascade)
 
   // Amount in the smallest currency unit (paise)
   amount   Int
@@ -482,13 +597,15 @@ model Payment {
 
   @@index([userId])
   @@index([subscriptionId])
-  @@index([status])
+  @@index([appId, status])
 }
 
 model SupportTicket {
   id         String          @id @default(uuid())
+  appId      String
+  app        App             @relation(fields: [appId], references: [id], onDelete: Restrict)
   userId     String
-  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User            @relation(fields: [userId, appId], references: [id, appId], onDelete: Cascade)
   category   SupportCategory
   message    String
   status     SupportStatus   @default(OPEN)
@@ -498,7 +615,7 @@ model SupportTicket {
   updatedAt  DateTime        @updatedAt
 
   @@index([userId, createdAt])
-  @@index([status, createdAt])
+  @@index([appId, status, createdAt])
 }
 
 enum SupportCategory {
@@ -535,7 +652,10 @@ enum NotificationStatus {
 
 // Broadcasts (TOPIC) are stored once for everyone; USER notifications belong to one student.
 model Notification {
-  id       String  @id @default(uuid())
+  id    String @id @default(uuid())
+  appId String
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+
   title    String
   body     String
   imageUrl String?
@@ -543,9 +663,10 @@ model Notification {
   data     Json?
 
   targetType NotificationTarget
+  // FCM topic: the app's slug, e.g. neet-gu
   topic      String?
   userId     String?
-  user       User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User?              @relation(fields: [userId, appId], references: [id, appId], onDelete: Cascade)
 
   status      NotificationStatus @default(PENDING)
   // UTC
@@ -558,19 +679,23 @@ model Notification {
 
   reads NotificationRead[]
 
-  @@index([topic, status, sentAt])
+  @@unique([id, appId])
+  @@index([appId, topic, status, sentAt])
   @@index([userId, status, sentAt])
-  @@index([status, scheduledAt])
+  @@index([appId, status, scheduledAt])
 }
 
 // Created only when a student reads a notification; absence means unread.
 model NotificationRead {
+  appId          String
+  app            App          @relation(fields: [appId], references: [id], onDelete: Restrict)
   notificationId String
-  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  notification   Notification @relation(fields: [notificationId, appId], references: [id, appId], onDelete: Cascade)
   userId         String
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId, appId], references: [id, appId], onDelete: Cascade)
   readAt         DateTime     @default(now())
 
   @@id([notificationId, userId])
   @@index([userId])
+  @@index([appId])
 }

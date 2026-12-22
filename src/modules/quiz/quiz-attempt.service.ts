@@ -416,12 +416,13 @@ const resolveDuration = (
 // served whole with its fixed duration. Resumes the running attempt, otherwise
 // starts the next set the student hasn't finished.
 export const startQuiz = async (
+  appId: string,
   quizId: string,
   userId: string,
   data: StartQuizData = {},
 ) => {
   const quiz = await prisma.quiz.findUnique({
-    where: { id: quizId },
+    where: { id: quizId, appId },
     include: {
       chapter: {
         select: {
@@ -517,6 +518,7 @@ export const startQuiz = async (
 
   const attempt = await prisma.quizAttempt.create({
     data: {
+      appId,
       quizId,
       userId,
       startedAt,

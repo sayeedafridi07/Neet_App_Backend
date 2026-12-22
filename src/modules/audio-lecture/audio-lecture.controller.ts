@@ -27,6 +27,7 @@ export const getAudioLectures = async (
     const isActive = req.auth?.type === "STUDENT" ? true : undefined;
 
     const result = await audioLectureService.getAudioLectures(
+      req.appId!,
       page,
       limit,
       search,
@@ -49,6 +50,7 @@ export const getAudioLectureById = async (
 ) => {
   try {
     const audioLecture = await audioLectureService.getAudioLectureById(
+      req.appId!,
       req.params.id,
       req.auth?.type === "STUDENT",
     );
@@ -70,6 +72,7 @@ export const createAudioLecture = async (
 ) => {
   try {
     const audioLecture = await audioLectureService.createAudioLecture(
+      req.appId!,
       req.body,
       getUploadedFile(req, AUDIO_FIELD_NAME),
       getUploadedFile(req, IMAGE_FIELD_NAME),
@@ -89,6 +92,7 @@ export const updateAudioLecture = async (
 ) => {
   try {
     const audioLecture = await audioLectureService.updateAudioLecture(
+      req.appId!,
       req.params.id,
       req.body,
       getUploadedFile(req, AUDIO_FIELD_NAME),
@@ -108,7 +112,7 @@ export const toggleStatus = async (
   next: NextFunction,
 ) => {
   try {
-    const audioLecture = await audioLectureService.toggleStatus(req.params.id);
+    const audioLecture = await audioLectureService.toggleStatus(req.appId!, req.params.id);
 
     return sendResponse(
       res,
@@ -128,7 +132,7 @@ export const deleteAudioLecture = async (
   next: NextFunction,
 ) => {
   try {
-    await audioLectureService.deleteAudioLecture(req.params.id);
+    await audioLectureService.deleteAudioLecture(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "Audio lecture deleted successfully");
   } catch (error) {

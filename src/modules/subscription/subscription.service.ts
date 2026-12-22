@@ -21,8 +21,8 @@ import type {
 // Subscription plans (admin)
 // =============================================================================
 
-const findPlanOrThrow = async (id: string) => {
-  const plan = await prisma.subscriptionPlan.findUnique({ where: { id } });
+const findPlanOrThrow = async (appId: string, id: string) => {
+  const plan = await prisma.subscriptionPlan.findUnique({ where: { id, appId } });
 
   if (!plan) {
     throw new AppError(404, "Subscription plan not found");
@@ -32,6 +32,7 @@ const findPlanOrThrow = async (id: string) => {
 };
 
 export const getSubscriptionPlans = async (
+  appId: string,
   page: number,
   limit: number,
   search?: string,
@@ -40,6 +41,7 @@ export const getSubscriptionPlans = async (
   const skip = (page - 1) * limit;
 
   const where = {
+    appId,
     ...(isActive === undefined ? {} : { isActive }),
     ...(search
       ? {
@@ -72,8 +74,8 @@ export const getSubscriptionPlans = async (
   };
 };
 
-export const getSubscriptionPlanById = async (id: string, activeOnly = false) => {
-  const plan = await findPlanOrThrow(id);
+export const getSubscriptionPlanById = async (appId: string, id: string, activeOnly = false) => {
+  const plan = await findPlanOrThrow(appId, id);
 
   if (activeOnly && !plan.isActive) {
     throw new AppError(404, "Subscription plan not found");
@@ -83,16 +85,18 @@ export const getSubscriptionPlanById = async (id: string, activeOnly = false) =>
 };
 
 export const createSubscriptionPlan = async (
+  appId: string,
   data: CreateSubscriptionPlanData,
 ) => {
-  return prisma.subscriptionPlan.create({ data });
+  return prisma.subscriptionPlan.create({ data: { ...data, appId } });
 };
 
 export const updateSubscriptionPlan = async (
+  appId: string,
   id: string,
   data: UpdateSubscriptionPlanData,
 ) => {
-  const plan = await findPlanOrThrow(id);
+  const plan = await findPlanOrThrow(appId, id);
 
   const price = data.price ?? plan.price;
   const originalPrice =
@@ -119,7 +123,7 @@ export const updateSubscriptionPlan = async (
   }
 
   return prisma.subscriptionPlan.update({
-    where: { id },
+    where: { id, appId },
     data: {
       ...data,
       // Clear the field that doesn't apply to the validity type
@@ -130,20 +134,20 @@ export const updateSubscriptionPlan = async (
   });
 };
 
-export const toggleStatus = async (id: string) => {
-  const plan = await findPlanOrThrow(id);
+export const toggleStatus = async (appId: string, id: string) => {
+  const plan = await findPlanOrThrow(appId, id);
 
   return prisma.subscriptionPlan.update({
-    where: { id },
+    where: { id, appId },
     data: { isActive: !plan.isActive },
   });
 };
 
-export const deleteSubscriptionPlan = async (id: string) => {
-  await findPlanOrThrow(id);
+export const deleteSubscriptionPlan = async (appId: string, id: string) => {
+  await findPlanOrThrow(appId, id);
 
   const subscriptionCount = await prisma.subscription.count({
-    where: { planId: id },
+    where: { planId: id, appId },
   });
 
   if (subscriptionCount > 0) {
@@ -153,7 +157,7 @@ export const deleteSubscriptionPlan = async (id: string) => {
     );
   }
 
-  await prisma.subscriptionPlan.delete({ where: { id } });
+  await prisma.subscriptionPlan.delete({ where: { id, appId } });
 };
 
 // =============================================================================
@@ -162,9 +166,9 @@ export const deleteSubscriptionPlan = async (id: string) => {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const checkout = async (userId: string, { planId }: CheckoutData) => {
+export const checkout = async (appId: string, userId: string, { planId }: CheckoutData) => {
   const plan = await prisma.subscriptionPlan.findUnique({
-    where: { id: planId, isActive: true },
+    where: { id: planId, appId, isActive: true },
   });
 
   if (!plan) {
@@ -190,6 +194,7 @@ export const checkout = async (userId: string, { planId }: CheckoutData) => {
 
   const subscription = await prisma.subscription.create({
     data: {
+      appId,
       userId,
       planId,
       planSnapshot,
@@ -469,7 +474,7 @@ export const getMyPayments = async (userId: string, { page, limit, status }: Get
 
 // ----- Admin -----------------------------------------------------------------
 
-export const getSubscriptions = async ({
+export const getSubscriptions = async (appId: string, {
   page,
   limit,
   status,
@@ -480,6 +485,7 @@ export const getSubscriptions = async ({
   to,
 }: GetSubscriptionsQuery) => {
   const where: Prisma.SubscriptionWhereInput = {
+    appId,
     ...(status && { status }),
     ...(userId && { userId }),
     ...(planId && { planId }),
@@ -504,7 +510,7 @@ export const getSubscriptions = async ({
   return { subscriptions, pagination: paginate(page, limit, total) };
 };
 
-export const getPayments = async ({
+export const getPayments = async (appId: string, {
   page,
   limit,
   status,
@@ -515,6 +521,7 @@ export const getPayments = async ({
   to,
 }: GetPaymentsQuery) => {
   const where: Prisma.PaymentWhereInput = {
+    appId,
     ...(status && { status }),
     ...(userId && { userId }),
     ...(subscriptionId && { subscriptionId }),

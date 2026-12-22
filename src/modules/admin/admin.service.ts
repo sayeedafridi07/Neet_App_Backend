@@ -1,7 +1,42 @@
 import prisma from "../../config/prisma.js";
 import bcrypt from "bcrypt";
+import type { AdminRole } from "../../generated/prisma/enums.js";
 import { AppError } from "../../utils/app-error.js";
 import type { CreateAdminData, UpdateAdminData } from "./admin.schema.js";
+
+// Shared by every query so all admin responses have the same shape
+const adminQuery = {
+  omit: {
+    password: true,
+    accessToken: true,
+  },
+  include: {
+    appAccess: {
+      select: { app: { select: { id: true, name: true, slug: true } } },
+      orderBy: { app: { createdAt: "asc" } },
+    },
+  },
+} as const;
+
+const formatAdmin = <T extends { appAccess: { app: unknown }[] }>(admin: T) => {
+  const { appAccess, ...rest } = admin;
+
+  return { ...rest, apps: appAccess.map(({ app }) => app) };
+};
+
+const validateApps = async (role: AdminRole, appIds: string[]) => {
+  if (appIds.length === 0) return;
+
+  if (role === "SUPER_ADMIN") {
+    throw new AppError(400, "Super admins already have access to every app");
+  }
+
+  const count = await prisma.app.count({ where: { id: { in: appIds } } });
+
+  if (count !== appIds.length) {
+    throw new AppError(404, "App not found");
+  }
+};
 
 export const getAdmins = async (
   page: number,
@@ -40,10 +75,7 @@ export const getAdmins = async (
       orderBy: {
         createdAt: "desc",
       },
-      omit: {
-        password: true,
-        accessToken: true,
-      },
+      ...adminQuery,
     }),
 
     prisma.admin.count({
@@ -52,7 +84,7 @@ export const getAdmins = async (
   ]);
 
   return {
-    users,
+    users: users.map(formatAdmin),
     pagination: {
       page,
       limit,
@@ -63,15 +95,14 @@ export const getAdmins = async (
 };
 
 export const getAdminById = async (id: string) => {
-  return prisma.admin.findUnique({
+  const admin = await prisma.admin.findUnique({
     where: {
       id,
     },
-    omit: {
-      password: true,
-      accessToken: true,
-    },
+    ...adminQuery,
   });
+
+  return admin && formatAdmin(admin);
 };
 
 export const createAdmin = async (data: CreateAdminData) => {
@@ -85,20 +116,22 @@ export const createAdmin = async (data: CreateAdminData) => {
     throw new AppError(409, "Email already in use");
   }
 
-  const { password } = data;
+  const { password, appIds = [], ...fields } = data;
+
+  await validateApps(data.role ?? "ADMIN", appIds);
 
   const hashedPassword = await bcrypt.hash(password, 10);
 
-  return prisma.admin.create({
+  const admin = await prisma.admin.create({
     data: {
-      ...data,
+      ...fields,
       password: hashedPassword,
+      appAccess: { create: appIds.map((appId) => ({ appId })) },
     },
-    omit: {
-      password: true,
-      accessToken: true,
-    },
+    ...adminQuery,
   });
+
+  return formatAdmin(admin);
 };
 
 export const updateAdmin = async (id: string, data: UpdateAdminData) => {
@@ -112,16 +145,30 @@ export const updateAdmin = async (id: string, data: UpdateAdminData) => {
     throw new AppError(404, "Admin not found");
   }
 
-  return prisma.admin.update({
+  const { appIds, ...fields } = data;
+
+  if (appIds) {
+    await validateApps(data.role ?? admin.role, appIds);
+  }
+
+  const updated = await prisma.admin.update({
     where: {
       id,
     },
-    omit: {
-      password: true,
-      accessToken: true,
+    ...adminQuery,
+    data: {
+      ...fields,
+      // Replaces the current list
+      ...(appIds && {
+        appAccess: {
+          deleteMany: {},
+          create: appIds.map((appId) => ({ appId })),
+        },
+      }),
     },
-    data,
   });
+
+  return formatAdmin(updated);
 };
 
 export const toggleStatus = async (id: string) => {
@@ -135,18 +182,17 @@ export const toggleStatus = async (id: string) => {
     throw new AppError(404, "Admin not found");
   }
 
-  return prisma.admin.update({
+  const updated = await prisma.admin.update({
     where: {
       id,
     },
-    omit: {
-      password: true,
-      accessToken: true,
-    },
+    ...adminQuery,
     data: {
       isActive: !admin.isActive,
     },
   });
+
+  return formatAdmin(updated);
 };
 
 export const deleteAdmin = async (id: string) => {

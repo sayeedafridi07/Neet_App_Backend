@@ -8,7 +8,7 @@ export const startQuizAttemptJobs = () => {
   // Auto-submit attempts whose timer ran out without a submit. The flag stops
   // overlapping runs here; finalizeAttempt only updates rows still IN_PROGRESS,
   // so other instances or concurrent requests can't double-finalize.
-  cron.schedule("*/5 * * * *", async () => {
+  cron.schedule("*/5 * * * *", async () => { // Every 5 minutes
     if (isProcessing) return;
     isProcessing = true;
 

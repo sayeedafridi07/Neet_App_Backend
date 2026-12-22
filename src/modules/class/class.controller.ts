@@ -17,7 +17,12 @@ export const getClasses = async (
 
     const { page, limit, search } = query.data;
 
-    const result = await classService.getClasses(page, limit, search);
+    const result = await classService.getClasses(
+      req.appId!,
+      page,
+      limit,
+      search,
+    );
 
     return sendResponse(res, 200, true, "Classes retrieved successfully", result);
   } catch (error) {
@@ -31,7 +36,10 @@ export const getClassById = async (
   next: NextFunction,
 ) => {
   try {
-    const academicClass = await classService.getClassById(req.params.id);
+    const academicClass = await classService.getClassById(
+      req.appId!,
+      req.params.id,
+    );
 
     if (!academicClass) {
       return sendResponse(res, 404, true, "Class not found");
@@ -49,7 +57,7 @@ export const createClass = async (
   next: NextFunction,
 ) => {
   try {
-    const academicClass = await classService.createClass(req.body);
+    const academicClass = await classService.createClass(req.appId!, req.body);
 
     return sendResponse(res, 201, true, "Class created successfully", academicClass);
   } catch (error) {
@@ -63,7 +71,11 @@ export const updateClass = async (
   next: NextFunction,
 ) => {
   try {
-    const academicClass = await classService.updateClass(req.params.id, req.body);
+    const academicClass = await classService.updateClass(
+      req.appId!,
+      req.params.id,
+      req.body,
+    );
 
     return sendResponse(res, 200, true, "Class updated successfully", academicClass);
   } catch (error) {
@@ -77,7 +89,7 @@ export const deleteClass = async (
   next: NextFunction,
 ) => {
   try {
-    await classService.deleteClass(req.params.id);
+    await classService.deleteClass(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "Class deleted successfully");
   } catch (error) {
@@ -91,7 +103,10 @@ export const togglePremium = async (
   next: NextFunction,
 ) => {
   try {
-    const academicClass = await classService.togglePremium(req.params.id);
+    const academicClass = await classService.togglePremium(
+      req.appId!,
+      req.params.id,
+    );
 
     return sendResponse(res, 200, true, "Premium status updated successfully", academicClass);
   } catch (error) {
