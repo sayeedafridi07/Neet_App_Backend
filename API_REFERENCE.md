@@ -167,18 +167,16 @@ Legend — **Auth**: `Public`, `S` = STUDENT, `A` = ADMIN + SUPER_ADMIN, `SA` = 
 | GET | `/auth/me` | S | — | user profile |
 
 ### 4.2 Admins — `/admins` (A)
-Admins can only view; every change is `SUPER_ADMIN` only.
+Admins can only view; every change is `SUPER_ADMIN` only. Responses include the admin's `apps` (`id`, `name`, `slug`); it is empty for super admins, who can use every app.
 
 | Method | Path | Body / Query |
 |---|---|---|
 | GET | `/admins` | `?page&limit&search` |
 | GET | `/admins/:id` | — |
-| POST | `/admins` | `{ email, password (min 6), name?, role? }` |
-| PATCH | `/admins/:id` | any of `{ email, name, role, isActive }` (≥1 required) |
+| POST | `/admins` | `{ email, password (min 6), name?, role?, appIds?: string[] }` |
+| PATCH | `/admins/:id` | any of `{ email, name, role, isActive, appIds }` (≥1 required). `appIds` replaces the whole list; `[]` removes all access, omitting it changes nothing |
 | PATCH | `/admins/:id/status` | — (toggles `isActive`) |
 | DELETE | `/admins/:id` | SA only |
-| GET | `/admins/:id/apps` | SA only — apps assigned to the admin |
-| PUT | `/admins/:id/apps` | SA only — `{ appIds: string[] }`, replaces the whole list (`[]` removes all access) |
 
 ### 4.3 Users (students) — `/users` (A)
 | Method | Path | Body / Query |

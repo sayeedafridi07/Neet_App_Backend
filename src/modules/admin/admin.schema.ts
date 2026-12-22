@@ -3,6 +3,11 @@ import { AdminRole } from "../../generated/prisma/enums.js";
 
 const adminRoleSchema = z.enum(AdminRole);
 
+// Apps the admin can manage; duplicates are dropped
+const appIdsSchema = z
+  .array(z.uuid("Invalid app ID"))
+  .transform((ids) => [...new Set(ids)]);
+
 export const createAdminSchema = z.object({
   email: z.email("Invalid email address"),
 
@@ -15,6 +20,8 @@ export const createAdminSchema = z.object({
     .optional(),
 
   role: adminRoleSchema.optional(),
+
+  appIds: appIdsSchema.optional(),
 });
 
 export const updateAdminSchema = z
@@ -29,16 +36,14 @@ export const updateAdminSchema = z
 
     role: adminRoleSchema.optional(),
 
+    // Replaces the current list when sent
+    appIds: appIdsSchema.optional(),
+
     isActive: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one field is required",
   });
-
-// Replaces the full list of apps the admin can manage
-export const updateAdminAppsSchema = z.object({
-  appIds: z.array(z.uuid("Invalid app ID")).transform((ids) => [...new Set(ids)]),
-});
 
 export const getAdminsSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
