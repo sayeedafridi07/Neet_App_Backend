@@ -23,6 +23,7 @@ List endpoints accept `?page=1&limit=20&search=…` (`limit` max 100) and return
 |---|---|---|
 | `Authorization: Bearer <accessToken>` | All protected routes | JWT. Only the **latest** token is valid (stored on the user/admin row), so logging in again invalidates older sessions. |
 | `x-device-id: <device id>` | Students | Bound on first login/register. Requests from a different device get `401 Unauthorized device detected` until an admin calls *reset-device*. |
+| `x-app: <app slug>` | Admins, on app-specific routes | The app to work on, e.g. `neet-gu`. `400` if missing, `404` if unknown, `403` if the app is inactive or not assigned to the admin. Ignored for students, whose app comes from their account (also `403` if inactive). Currently used by: `/subjects`. |
 
 ### Roles
 | Role | Who | How they log in |

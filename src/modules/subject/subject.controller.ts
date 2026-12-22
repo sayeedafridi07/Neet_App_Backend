@@ -18,6 +18,7 @@ export const getSubjects = async (
     const { page, limit, search } = query.data;
 
     const result = await subjectService.getSubjects(
+      req.appId!,
       page,
       limit,
       search,
@@ -37,6 +38,7 @@ export const getSubjectById = async (
 ) => {
   try {
     const subject = await subjectService.getSubjectById(
+      req.appId!,
       req.params.id,
       req.auth?.type === "STUDENT",
     );
@@ -57,7 +59,7 @@ export const createSubject = async (
   next: NextFunction,
 ) => {
   try {
-    const subject = await subjectService.createSubject(req.body);
+    const subject = await subjectService.createSubject(req.appId!, req.body);
 
     return sendResponse(res, 201, true, "Subject created successfully", subject);
   } catch (error) {
@@ -71,7 +73,11 @@ export const updateSubject = async (
   next: NextFunction,
 ) => {
   try {
-    const subject = await subjectService.updateSubject(req.params.id, req.body);
+    const subject = await subjectService.updateSubject(
+      req.appId!,
+      req.params.id,
+      req.body,
+    );
 
     return sendResponse(res, 200, true, "Subject updated successfully", subject);
   } catch (error) {
@@ -85,7 +91,7 @@ export const deleteSubject = async (
   next: NextFunction,
 ) => {
   try {
-    await subjectService.deleteSubject(req.params.id);
+    await subjectService.deleteSubject(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "Subject deleted successfully");
   } catch (error) {

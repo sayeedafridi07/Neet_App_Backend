@@ -9,6 +9,8 @@ declare global {
         userId: string;
         type: AuthType;
       };
+      // Set by appMiddleware
+      appId?: string;
     }
   }
 }

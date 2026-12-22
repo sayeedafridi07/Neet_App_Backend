@@ -75,6 +75,7 @@ const attachCounts = async <T extends { id: string }>(
 };
 
 export const getSubjects = async (
+  appId: string,
   page: number,
   limit: number,
   search?: string,
@@ -83,6 +84,7 @@ export const getSubjects = async (
   const skip = (page - 1) * limit;
 
   const where: Prisma.SubjectWhereInput = {
+    appId,
     ...(search && {
       name: { contains: search, mode: "insensitive" },
     }),
@@ -114,10 +116,15 @@ export const getSubjects = async (
   };
 };
 
-export const getSubjectById = async (id: string, onlyWithContent = false) => {
+export const getSubjectById = async (
+  appId: string,
+  id: string,
+  onlyWithContent = false,
+) => {
   const subject = await prisma.subject.findFirst({
     where: {
       id,
+      appId,
       // Students only see the subject if it has active content
       ...(onlyWithContent && hasContentWhere(true)),
     },
@@ -129,12 +136,15 @@ export const getSubjectById = async (id: string, onlyWithContent = false) => {
   return withCounts;
 };
 
-export const createSubject = async (data: CreateSubjectData) => {
+export const createSubject = async (
+  appId: string,
+  data: CreateSubjectData,
+) => {
   const slug = generateSlug(data.name);
 
   const existingSubject = await prisma.subject.findUnique({
     where: {
-      slug,
+      appId_slug: { appId, slug },
     },
   });
 
@@ -145,11 +155,12 @@ export const createSubject = async (data: CreateSubjectData) => {
   // Default to the end of the list when no order is given
   const order =
     data.order ??
-    ((await prisma.subject.aggregate({ _max: { order: true } }))._max.order ??
-      0) + 1;
+    ((await prisma.subject.aggregate({ where: { appId }, _max: { order: true } }))
+      ._max.order ?? 0) + 1;
 
   return prisma.subject.create({
     data: {
+      appId,
       name: data.name,
       slug,
       order,
@@ -159,10 +170,15 @@ export const createSubject = async (data: CreateSubjectData) => {
   });
 };
 
-export const updateSubject = async (id: string, data: UpdateSubjectData) => {
+export const updateSubject = async (
+  appId: string,
+  id: string,
+  data: UpdateSubjectData,
+) => {
   const subject = await prisma.subject.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -173,15 +189,17 @@ export const updateSubject = async (id: string, data: UpdateSubjectData) => {
   return prisma.subject.update({
     where: {
       id,
+      appId,
     },
     data,
   });
 };
 
-export const deleteSubject = async (id: string) => {
+export const deleteSubject = async (appId: string, id: string) => {
   const subject = await prisma.subject.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -192,6 +210,7 @@ export const deleteSubject = async (id: string) => {
   await prisma.subject.delete({
     where: {
       id,
+      appId,
     },
   });
 };
