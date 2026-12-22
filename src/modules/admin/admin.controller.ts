@@ -110,3 +110,31 @@ export const deleteAdmin = async (
     next(error);
   }
 };
+
+export const getAdminApps = async (
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const apps = await adminService.getAdminApps(req.params.id);
+
+    return sendResponse(res, 200, true, "Admin apps retrieved successfully", apps);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateAdminApps = async (
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const apps = await adminService.updateAdminApps(req.params.id, req.body.appIds);
+
+    return sendResponse(res, 200, true, "Admin apps updated successfully", apps);
+  } catch (error) {
+    next(error);
+  }
+};

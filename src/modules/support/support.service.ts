@@ -7,10 +7,11 @@ import type {
   UpdateTicketData,
 } from "./support.schema.js";
 
-export const createTicket = async (userId: string, data: CreateTicketData) => {
+export const createTicket = async (appId: string, userId: string, data: CreateTicketData) => {
   return prisma.supportTicket.create({
     data: {
       ...data,
+      appId,
       userId,
     },
   });
@@ -27,7 +28,7 @@ export const getMyTickets = async (userId: string) => {
   });
 };
 
-export const getTickets = async ({
+export const getTickets = async (appId: string, {
   page,
   limit,
   category,
@@ -37,6 +38,7 @@ export const getTickets = async ({
   const skip = (page - 1) * limit;
 
   const where: Prisma.SupportTicketWhereInput = {
+    appId,
     category,
     status,
     ...(search && {
@@ -79,10 +81,11 @@ export const getTickets = async ({
   };
 };
 
-export const updateTicket = async (id: string, data: UpdateTicketData) => {
+export const updateTicket = async (appId: string, id: string, data: UpdateTicketData) => {
   const ticket = await prisma.supportTicket.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -93,6 +96,7 @@ export const updateTicket = async (id: string, data: UpdateTicketData) => {
   return prisma.supportTicket.update({
     where: {
       id,
+      appId,
     },
     data: {
       status: data.status,

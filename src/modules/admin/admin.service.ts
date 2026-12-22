@@ -166,3 +166,43 @@ export const deleteAdmin = async (id: string) => {
     },
   });
 };
+
+export const getAdminApps = async (id: string) => {
+  const admin = await prisma.admin.findUnique({ where: { id } });
+
+  if (!admin) {
+    throw new AppError(404, "Admin not found");
+  }
+
+  return prisma.app.findMany({
+    where: { adminAccess: { some: { adminId: id } } },
+    orderBy: { createdAt: "asc" },
+  });
+};
+
+export const updateAdminApps = async (id: string, appIds: string[]) => {
+  const admin = await prisma.admin.findUnique({ where: { id } });
+
+  if (!admin) {
+    throw new AppError(404, "Admin not found");
+  }
+
+  if (admin.role === "SUPER_ADMIN") {
+    throw new AppError(400, "Super admins already have access to every app");
+  }
+
+  const appCount = await prisma.app.count({ where: { id: { in: appIds } } });
+
+  if (appCount !== appIds.length) {
+    throw new AppError(404, "App not found");
+  }
+
+  await prisma.$transaction([
+    prisma.adminAppAccess.deleteMany({ where: { adminId: id } }),
+    prisma.adminAppAccess.createMany({
+      data: appIds.map((appId) => ({ adminId: id, appId })),
+    }),
+  ]);
+
+  return getAdminApps(id);
+};

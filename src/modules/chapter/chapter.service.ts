@@ -4,6 +4,7 @@ import { generateSlug } from "../../utils/slug.js";
 import type { CreateChapterData, UpdateChapterData } from "./chapter.schema.js";
 
 export const getChapters = async (
+  appId: string,
   page: number,
   limit: number,
   search?: string,
@@ -13,6 +14,7 @@ export const getChapters = async (
   const skip = (page - 1) * limit;
 
   const where = {
+    appId,
     ...(classId ? { classId } : {}),
     ...(subjectId ? { subjectId } : {}),
 
@@ -62,34 +64,41 @@ const chapterCountsInclude = {
   },
 } as const;
 
-export const getChapterById = async (id: string) => {
+export const getChapterById = async (appId: string, id: string) => {
   return prisma.chapter.findUnique({
     where: {
       id,
+      appId,
     },
     include: chapterCountsInclude,
   });
 };
 
-export const getChapterBySlug = async (slug: string) => {
+export const getChapterBySlug = async (appId: string, slug: string) => {
   return prisma.chapter.findFirst({
     where: {
+      appId,
       slug,
     },
     include: chapterCountsInclude,
   });
 };
 
-export const createChapter = async (data: CreateChapterData) => {
+export const createChapter = async (
+  appId: string,
+  data: CreateChapterData,
+) => {
   const [academicClass, subject] = await Promise.all([
     prisma.academicClass.findUnique({
       where: {
         id: data.classId,
+        appId,
       },
     }),
     prisma.subject.findUnique({
       where: {
         id: data.subjectId,
+        appId,
       },
     }),
   ]);
@@ -118,6 +127,7 @@ export const createChapter = async (data: CreateChapterData) => {
 
   return prisma.chapter.create({
     data: {
+      appId,
       name: data.name,
       slug,
       order: data.order,
@@ -127,10 +137,15 @@ export const createChapter = async (data: CreateChapterData) => {
   });
 };
 
-export const updateChapter = async (id: string, data: UpdateChapterData) => {
+export const updateChapter = async (
+  appId: string,
+  id: string,
+  data: UpdateChapterData,
+) => {
   const chapter = await prisma.chapter.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -145,6 +160,7 @@ export const updateChapter = async (id: string, data: UpdateChapterData) => {
     const academicClass = await prisma.academicClass.findUnique({
       where: {
         id: (data as any).classId,
+        appId,
       },
     });
     if (!academicClass) {
@@ -156,6 +172,7 @@ export const updateChapter = async (id: string, data: UpdateChapterData) => {
     const subject = await prisma.subject.findUnique({
       where: {
         id: (data as any).subjectId,
+        appId,
       },
     });
     if (!subject) {
@@ -205,15 +222,17 @@ export const updateChapter = async (id: string, data: UpdateChapterData) => {
   return prisma.chapter.update({
     where: {
       id,
+      appId,
     },
     data: updateData,
   });
 };
 
-export const deleteChapter = async (id: string) => {
+export const deleteChapter = async (appId: string, id: string) => {
   const chapter = await prisma.chapter.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -242,9 +261,12 @@ export const deleteChapter = async (id: string) => {
     );
   }
 
-  await prisma.chapter.delete({
-    where: {
-      id,
-    },
-  });
+  // Quizzes are kept, so detach them before deleting the chapter
+  await prisma.$transaction([
+    prisma.quiz.updateMany({
+      where: { chapterId: id, appId },
+      data: { chapterId: null },
+    }),
+    prisma.chapter.delete({ where: { id, appId } }),
+  ]);
 };

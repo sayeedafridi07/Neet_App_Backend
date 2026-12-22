@@ -83,6 +83,7 @@ export const sendOtp = async (phone: string) => {
 };
 
 export const verifyOtp = async (
+  appId: string,
   otp: string,
   deviceId: string,
   reqId: string,
@@ -92,12 +93,13 @@ export const verifyOtp = async (
   const phone = await msg91.verifyAccessToken(msg91Token);
 
   let user = await prisma.user.findUnique({
-    where: { phone },
+    where: { appId_phone: { appId, phone } },
   });
 
   if (!user) {
     user = await prisma.user.create({
       data: {
+        appId,
         phone,
         lastActiveAt: new Date(),
       },
@@ -125,7 +127,7 @@ export const verifyOtp = async (
     });
   }
 
-  trackUserActivity(user.id);
+  trackUserActivity(user.id, user.appId);
 
   const token = jwt.sign(
     {

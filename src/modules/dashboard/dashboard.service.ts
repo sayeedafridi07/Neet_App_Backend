@@ -25,7 +25,7 @@ const dateOnly = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const shiftDate = (date: string, days: number) =>
   new Date(dateOnly(date).getTime() + days * DAY_MS).toISOString().slice(0, 10);
 
-export const getOverview = async () => {
+export const getOverview = async (appId: string) => {
   const todayStart = istMidnight(istDateString());
   const monthStart = istStartOfMonth();
 
@@ -54,27 +54,28 @@ export const getOverview = async () => {
     paymentsByStatus,
     totalAdmins,
   ] = await Promise.all([
-    prisma.user.count(),
-    prisma.user.count({ where: { isActive: true } }),
-    prisma.user.count({ where: { profileComplete: true } }),
-    prisma.user.count({ where: { createdAt: { gte: todayStart } } }),
-    prisma.user.count({ where: { createdAt: { gte: monthStart } } }),
-    prisma.subject.count(),
-    prisma.academicClass.count(),
-    prisma.chapter.count(),
-    prisma.audioLecture.count(),
-    prisma.audioLecture.count({ where: { isActive: true } }),
-    prisma.keywordRevision.count(),
-    prisma.keywordRevision.count({ where: { isActive: true } }),
-    prisma.quiz.groupBy({ by: ["type", "isActive"], _count: { _all: true } }),
-    prisma.question.count({ where: { isActive: true } }),
-    prisma.quizAttempt.groupBy({ by: ["status"], _count: { _all: true } }),
-    prisma.subscriptionPlan.count(),
-    prisma.subscriptionPlan.count({ where: { isActive: true } }),
-    prisma.subscription.groupBy({ by: ["status"], _count: { _all: true } }),
+    prisma.user.count({ where: { appId } }),
+    prisma.user.count({ where: { appId, isActive: true } }),
+    prisma.user.count({ where: { appId, profileComplete: true } }),
+    prisma.user.count({ where: { appId, createdAt: { gte: todayStart } } }),
+    prisma.user.count({ where: { appId, createdAt: { gte: monthStart } } }),
+    prisma.subject.count({ where: { appId } }),
+    prisma.academicClass.count({ where: { appId } }),
+    prisma.chapter.count({ where: { appId } }),
+    prisma.audioLecture.count({ where: { appId } }),
+    prisma.audioLecture.count({ where: { appId, isActive: true } }),
+    prisma.keywordRevision.count({ where: { appId } }),
+    prisma.keywordRevision.count({ where: { appId, isActive: true } }),
+    prisma.quiz.groupBy({ by: ["type", "isActive"], where: { appId }, _count: { _all: true } }),
+    prisma.question.count({ where: { appId, isActive: true } }),
+    prisma.quizAttempt.groupBy({ by: ["status"], where: { appId }, _count: { _all: true } }),
+    prisma.subscriptionPlan.count({ where: { appId } }),
+    prisma.subscriptionPlan.count({ where: { appId, isActive: true } }),
+    prisma.subscription.groupBy({ by: ["status"], where: { appId }, _count: { _all: true } }),
     prisma.subscription
       .findMany({
         where: {
+          appId,
           status: SubscriptionStatus.ACTIVE,
           expiresAt: { gt: new Date() },
         },
@@ -83,15 +84,17 @@ export const getOverview = async () => {
       })
       .then((rows) => rows.length),
     prisma.payment.aggregate({
-      where: { status: PaymentStatus.SUCCESS },
+      where: { appId, status: PaymentStatus.SUCCESS },
       _sum: { amount: true },
     }),
     prisma.payment.aggregate({
-      where: { status: PaymentStatus.SUCCESS, paidAt: { gte: monthStart } },
+      where: { appId, status: PaymentStatus.SUCCESS, paidAt: { gte: monthStart } },
       _sum: { amount: true },
     }),
-    prisma.payment.groupBy({ by: ["status"], _count: { _all: true } }),
-    prisma.admin.count({ where: { role: AdminRole.ADMIN } }),
+    prisma.payment.groupBy({ by: ["status"], where: { appId }, _count: { _all: true } }),
+    prisma.admin.count({
+      where: { role: AdminRole.ADMIN, appAccess: { some: { appId } } },
+    }),
   ]);
 
   const countBy = <K extends string>(
@@ -163,34 +166,40 @@ export const getOverview = async () => {
   };
 };
 
-export const getUserTrends = async (year: number) => {
+export const getUserTrends = async (appId: string, year: number) => {
   const [yearly, monthly, monthlyActive, usersBeforeYear] = await Promise.all([
-    prisma.$queryRawUnsafe<{ year: number; count: number }[]>(`
+    prisma.$queryRawUnsafe<{ year: number; count: number }[]>(
+      `
       SELECT EXTRACT(YEAR FROM "createdAt" + ${IST})::int AS year, COUNT(*)::int AS count
       FROM "User"
+      WHERE "appId" = $1
       GROUP BY 1
       ORDER BY 1
-    `),
+    `,
+      appId,
+    ),
     prisma.$queryRawUnsafe<{ month: number; count: number }[]>(
       `
       SELECT EXTRACT(MONTH FROM "createdAt" + ${IST})::int AS month, COUNT(*)::int AS count
       FROM "User"
-      WHERE EXTRACT(YEAR FROM "createdAt" + ${IST}) = $1
+      WHERE EXTRACT(YEAR FROM "createdAt" + ${IST}) = $1 AND "appId" = $2
       GROUP BY 1
     `,
       year,
+      appId,
     ),
     prisma.$queryRawUnsafe<{ month: number; count: number }[]>(
       `
       SELECT EXTRACT(MONTH FROM "date")::int AS month, COUNT(DISTINCT "userId")::int AS count
       FROM "UserDailyActivity"
-      WHERE EXTRACT(YEAR FROM "date") = $1
+      WHERE EXTRACT(YEAR FROM "date") = $1 AND "appId" = $2
       GROUP BY 1
     `,
       year,
+      appId,
     ),
     prisma.user.count({
-      where: { createdAt: { lt: istMidnight(`${year}-01-01`) } },
+      where: { appId, createdAt: { lt: istMidnight(`${year}-01-01`) } },
     }),
   ]);
 
@@ -229,7 +238,7 @@ export const getUserTrends = async (year: number) => {
   };
 };
 
-export const getActiveUsers = async (days: number, inactiveAfterDays: number) => {
+export const getActiveUsers = async (appId: string, days: number, inactiveAfterDays: number) => {
   const today = istDateString();
   const seriesStart = shiftDate(today, -(days - 1));
   const inactiveCutoff = new Date(Date.now() - inactiveAfterDays * DAY_MS);
@@ -237,7 +246,7 @@ export const getActiveUsers = async (days: number, inactiveAfterDays: number) =>
   const distinctActiveSince = (from: string) =>
     prisma.userDailyActivity
       .findMany({
-        where: { date: { gte: dateOnly(from) } },
+        where: { appId, date: { gte: dateOnly(from) } },
         distinct: ["userId"],
         select: { userId: true },
       })
@@ -245,18 +254,18 @@ export const getActiveUsers = async (days: number, inactiveAfterDays: number) =>
 
   const [dau, wau, mau, series, totalUsers, enabledUsers, engaged, neverActive] =
     await Promise.all([
-      prisma.userDailyActivity.count({ where: { date: dateOnly(today) } }),
+      prisma.userDailyActivity.count({ where: { appId, date: dateOnly(today) } }),
       distinctActiveSince(shiftDate(today, -6)),
       distinctActiveSince(shiftDate(today, -29)),
       prisma.userDailyActivity.groupBy({
         by: ["date"],
-        where: { date: { gte: dateOnly(seriesStart) } },
+        where: { appId, date: { gte: dateOnly(seriesStart) } },
         _count: { _all: true },
       }),
-      prisma.user.count(),
-      prisma.user.count({ where: { isActive: true } }),
-      prisma.user.count({ where: { lastActiveAt: { gte: inactiveCutoff } } }),
-      prisma.user.count({ where: { lastActiveAt: null } }),
+      prisma.user.count({ where: { appId } }),
+      prisma.user.count({ where: { appId, isActive: true } }),
+      prisma.user.count({ where: { appId, lastActiveAt: { gte: inactiveCutoff } } }),
+      prisma.user.count({ where: { appId, lastActiveAt: null } }),
     ]);
 
   const byDate = new Map(

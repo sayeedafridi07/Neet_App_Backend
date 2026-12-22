@@ -64,42 +64,44 @@ export const withPremium = <
 // };
 
 export const getUsers = async (
+  appId: string,
   page: number,
   limit: number,
   search?: string,
 ) => {
   const skip = (page - 1) * limit;
 
-  const where = search
-    ? {
-        OR: [
-          {
-            name: {
-              contains: search,
-              mode: "insensitive" as const,
-            },
+  const where = {
+    appId,
+    ...(search && {
+      OR: [
+        {
+          name: {
+            contains: search,
+            mode: "insensitive" as const,
           },
-          {
-            phone: {
-              contains: search,
-              mode: "insensitive" as const,
-            },
+        },
+        {
+          phone: {
+            contains: search,
+            mode: "insensitive" as const,
           },
-          {
-            city: {
-              contains: search,
-              mode: "insensitive" as const,
-            },
+        },
+        {
+          city: {
+            contains: search,
+            mode: "insensitive" as const,
           },
-          {
-            schoolName: {
-              contains: search,
-              mode: "insensitive" as const,
-            },
+        },
+        {
+          schoolName: {
+            contains: search,
+            mode: "insensitive" as const,
           },
-        ],
-      }
-    : undefined;
+        },
+      ],
+    }),
+  };
 
   const [users, total] = await Promise.all([
     prisma.user.findMany({
@@ -131,10 +133,11 @@ export const getUsers = async (
   };
 };
 
-export const getUserById = async (id: string) => {
+export const getUserById = async (appId: string, id: string) => {
   const result = await prisma.user.findUnique({
     where: {
       id,
+      appId,
     },
     omit: {
       accessToken: true,
@@ -145,10 +148,10 @@ export const getUserById = async (id: string) => {
   return result && withPremium(result);
 };
 
-export const createUser = async (data: CreateUserData) => {
+export const createUser = async (appId: string, data: CreateUserData) => {
   const existingUser = await prisma.user.findUnique({
     where: {
-      phone: data.phone,
+      appId_phone: { appId, phone: data.phone },
     },
   });
 
@@ -159,6 +162,7 @@ export const createUser = async (data: CreateUserData) => {
   const result = await prisma.user.create({
     data: {
       ...data,
+      appId,
       profileComplete: true,
     },
     omit: {
@@ -170,10 +174,11 @@ export const createUser = async (data: CreateUserData) => {
   return withPremium(result);
 };
 
-export const updateUser = async (id: string, data: UpdateUserData) => {
+export const updateUser = async (appId: string, id: string, data: UpdateUserData) => {
   const user = await prisma.user.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -184,7 +189,7 @@ export const updateUser = async (id: string, data: UpdateUserData) => {
   if (data.phone && data.phone !== user.phone) {
     const phoneTaken = await prisma.user.findUnique({
       where: {
-        phone: data.phone,
+        appId_phone: { appId, phone: data.phone },
       },
     });
 
@@ -196,6 +201,7 @@ export const updateUser = async (id: string, data: UpdateUserData) => {
   const result = await prisma.user.update({
     where: {
       id,
+      appId,
     },
     omit: {
       accessToken: true,
@@ -207,10 +213,11 @@ export const updateUser = async (id: string, data: UpdateUserData) => {
   return withPremium(result);
 };
 
-export const toggleStatus = async (id: string) => {
+export const toggleStatus = async (appId: string, id: string) => {
   const user = await prisma.user.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -221,6 +228,7 @@ export const toggleStatus = async (id: string) => {
   const result = await prisma.user.update({
     where: {
       id,
+      appId,
     },
     omit: {
       accessToken: true,
@@ -234,10 +242,11 @@ export const toggleStatus = async (id: string) => {
   return withPremium(result);
 };
 
-export const resetDevice = async (id: string) => {
+export const resetDevice = async (appId: string, id: string) => {
   const user = await prisma.user.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -248,6 +257,7 @@ export const resetDevice = async (id: string) => {
   const result = await prisma.user.update({
     where: {
       id,
+      appId,
     },
     omit: {
       accessToken: true,
@@ -261,10 +271,11 @@ export const resetDevice = async (id: string) => {
   return withPremium(result);
 };
 
-export const deleteUser = async (id: string) => {
+export const deleteUser = async (appId: string, id: string) => {
   const user = await prisma.user.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -275,6 +286,7 @@ export const deleteUser = async (id: string) => {
   await prisma.user.delete({
     where: {
       id,
+      appId,
     },
   });
 

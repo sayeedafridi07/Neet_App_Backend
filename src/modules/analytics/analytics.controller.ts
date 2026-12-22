@@ -45,7 +45,11 @@ export const getSubjectAnalytics = async (
       return sendValidationError(res, query.error);
     }
 
-    const result = await analyticsService.getSubjectAnalytics(req.auth!.userId, query.data);
+    const result = await analyticsService.getSubjectAnalytics(
+      req.appId!,
+      req.auth!.userId,
+      query.data,
+    );
 
     return sendResponse(
       res,
@@ -71,7 +75,11 @@ export const getChapterAnalytics = async (
       return sendValidationError(res, query.error);
     }
 
-    const result = await analyticsService.getChapterAnalytics(req.auth!.userId, query.data);
+    const result = await analyticsService.getChapterAnalytics(
+      req.appId!,
+      req.auth!.userId,
+      query.data,
+    );
 
     return sendResponse(
       res,

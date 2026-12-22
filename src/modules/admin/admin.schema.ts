@@ -35,6 +35,11 @@ export const updateAdminSchema = z
     message: "At least one field is required",
   });
 
+// Replaces the full list of apps the admin can manage
+export const updateAdminAppsSchema = z.object({
+  appIds: z.array(z.uuid("Invalid app ID")).transform((ids) => [...new Set(ids)]),
+});
+
 export const getAdminsSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(20),

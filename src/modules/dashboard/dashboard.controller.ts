@@ -3,9 +3,9 @@ import * as dashboardService from "./dashboard.service.js";
 import { sendResponse, sendValidationError } from "../../utils/response.js";
 import { activeUsersQuerySchema, userTrendsQuerySchema } from "./dashboard.schema.js";
 
-export const getOverview = async (_req: Request, res: Response, next: NextFunction) => {
+export const getOverview = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await dashboardService.getOverview();
+    const result = await dashboardService.getOverview(req.appId!);
     return sendResponse(res, 200, true, "Dashboard overview retrieved successfully", result);
   } catch (error) {
     next(error);
@@ -21,7 +21,7 @@ export const getUserTrends = async (req: Request, res: Response, next: NextFunct
     }
 
     const { year } = query.data;
-    const result = await dashboardService.getUserTrends(year);
+    const result = await dashboardService.getUserTrends(req.appId!, year);
     return sendResponse(res, 200, true, "User trends retrieved successfully", result);
   } catch (error) {
     next(error);
@@ -37,7 +37,7 @@ export const getActiveUsers = async (req: Request, res: Response, next: NextFunc
     }
 
     const { days, inactiveAfterDays } = query.data;
-    const result = await dashboardService.getActiveUsers(days, inactiveAfterDays);
+    const result = await dashboardService.getActiveUsers(req.appId!, days, inactiveAfterDays);
     return sendResponse(res, 200, true, "Active users retrieved successfully", result);
   } catch (error) {
     next(error);

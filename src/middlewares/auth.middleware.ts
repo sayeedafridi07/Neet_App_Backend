@@ -75,7 +75,7 @@ export const authMiddleware = async (
         type: "STUDENT",
       };
 
-      trackUserActivity(user.id);
+      trackUserActivity(user.id, user.appId);
     } else {
       const admin = await prisma.admin.findUnique({
         where: { id: decoded.userId },

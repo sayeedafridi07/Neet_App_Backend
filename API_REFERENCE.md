@@ -23,7 +23,7 @@ List endpoints accept `?page=1&limit=20&search=…` (`limit` max 100) and return
 |---|---|---|
 | `Authorization: Bearer <accessToken>` | All protected routes | JWT. Only the **latest** token is valid (stored on the user/admin row), so logging in again invalidates older sessions. |
 | `x-device-id: <device id>` | Students | Bound on first login/register. Requests from a different device get `401 Unauthorized device detected` until an admin calls *reset-device*. |
-| `x-app: <app slug>` | Admins, on app-specific routes | The app to work on, e.g. `neet-gu`. `400` if missing, `404` if unknown, `403` if the app is inactive or not assigned to the admin. Ignored for students, whose app comes from their account (also `403` if inactive). Currently used by: `/subjects`. |
+| `x-app: <app slug>` | Admins on app-specific routes; student `send-otp` and `verify-otp` | The app to work on, e.g. `neet-gu`. `400` if missing, `404` if unknown, `403` if the app is inactive or not assigned to the admin. Ignored for logged-in students, whose app comes from their account (also `403` if inactive). Not needed for admin login, `/admins` and `/apps`. |
 
 ### Roles
 | Role | Who | How they log in |
@@ -112,8 +112,8 @@ All models have `id` (uuid), `createdAt`, `updatedAt` unless noted.
 ### 3.1 Student (mobile app)
 
 ```
-1. POST /auth/send-otp          { phone }
-2. POST /auth/verify-otp        { phone, otp }        + x-device-id
+1. POST /auth/send-otp          { phone }             + x-app        → reqId
+2. POST /auth/verify-otp        { otp, reqId }        + x-app + x-device-id
         → accessToken, user.profileComplete
 3. if !profileComplete:
    POST /auth/register          { name, ... }         + Bearer + x-device-id
@@ -126,7 +126,7 @@ All models have `id` (uuid), `createdAt`, `updatedAt` unless noted.
 7. POST /auth/logout
 ```
 
-> Note: OTP verification is currently stubbed — the accepted OTP is `000000` (SMS provider not yet wired).
+> Note: with `NODE_ENV=development` no SMS is sent and the only accepted OTP is `000000`. The same phone has a separate account in each app.
 
 ### 3.2 Admin panel — content setup
 
@@ -160,13 +160,15 @@ Legend — **Auth**: `Public`, `S` = STUDENT, `A` = ADMIN + SUPER_ADMIN, `SA` = 
 | POST | `/auth/admin/login` | Public | `{ email, password (min 6) }` | `{ accessToken, user: { id, email, name, role } }` |
 | POST | `/auth/admin/logout` | A | — | — |
 | GET | `/auth/admin/me` | A | — | current admin |
-| POST | `/auth/send-otp` | Public | `{ phone }` (10 digits, starts 6–9) | — |
-| POST | `/auth/verify-otp` | Public + `x-device-id` | `{ phone, otp (6 digits) }` | `{ accessToken, user: { id, phone, name, targetYear, city, schoolName, profileComplete } }` |
+| POST | `/auth/send-otp` | Public + `x-app` | `{ phone }` (10 digits, starts 6–9) | `{ reqId }` |
+| POST | `/auth/verify-otp` | Public + `x-app` + `x-device-id` | `{ otp (6 digits), reqId }` | `{ accessToken, user: { id, phone, name, targetYear, city, schoolName, profileComplete } }` |
 | POST | `/auth/register` | S | `{ name (min 2), targetYear? (int ≥ current year), city?, schoolName? }` | user profile (sets `profileComplete=true`) |
 | POST | `/auth/logout` | S | — | — |
 | GET | `/auth/me` | S | — | user profile |
 
 ### 4.2 Admins — `/admins` (A)
+Admins can only view; every change is `SUPER_ADMIN` only.
+
 | Method | Path | Body / Query |
 |---|---|---|
 | GET | `/admins` | `?page&limit&search` |
@@ -175,6 +177,8 @@ Legend — **Auth**: `Public`, `S` = STUDENT, `A` = ADMIN + SUPER_ADMIN, `SA` = 
 | PATCH | `/admins/:id` | any of `{ email, name, role, isActive }` (≥1 required) |
 | PATCH | `/admins/:id/status` | — (toggles `isActive`) |
 | DELETE | `/admins/:id` | SA only |
+| GET | `/admins/:id/apps` | SA only — apps assigned to the admin |
+| PUT | `/admins/:id/apps` | SA only — `{ appIds: string[] }`, replaces the whole list (`[]` removes all access) |
 
 ### 4.3 Users (students) — `/users` (A)
 | Method | Path | Body / Query |
@@ -311,3 +315,13 @@ One app per exam and language. `ADMIN` only sees apps assigned to them; `SUPER_A
 | PATCH | `/apps/:id` | SA | `{ name }` (exam and language cannot be changed) |
 | PATCH | `/apps/:id/status` | SA | — (toggles `isActive`) |
 | DELETE | `/apps/:id` | SA | `409` if the app still has users, content or other data |
+
+### 4.13 Notifications (admin) — `/notifications`
+| Method | Path | Auth | Body / Query |
+|---|---|---|---|
+| GET | `/notifications` | A | `?page&limit&targetType&status` |
+| POST | `/notifications` | A | `{ title, body, imageUrl?, data?, targetType (TOPIC, USER), userId? (required for USER), scheduledAt? }` |
+| PATCH | `/notifications/:id/cancel` | A | — (scheduled only) |
+| POST | `/notifications/:id/retry` | A | — (failed only) |
+
+`targetType: "TOPIC"` reaches every student of the selected app. The app's slug is the FCM topic, e.g. `neet-gu`, so no topic is sent in the request.

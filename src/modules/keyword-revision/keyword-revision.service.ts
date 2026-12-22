@@ -37,6 +37,7 @@ const formatKeywordRevision = (keywordRevision: any) => {
 };
 
 export const getKeywordRevisions = async (
+  appId: string,
   page: number,
   limit: number,
   search?: string,
@@ -48,6 +49,7 @@ export const getKeywordRevisions = async (
   const skip = (page - 1) * limit;
 
   const where = {
+    appId,
     ...(chapterId ? { chapterId } : {}),
     ...(classId || subjectId
       ? {
@@ -112,10 +114,11 @@ export const getKeywordRevisions = async (
   };
 };
 
-export const getKeywordRevisionById = async (id: string, activeOnly = false) => {
+export const getKeywordRevisionById = async (appId: string, id: string, activeOnly = false) => {
   const keywordRevision = await prisma.keywordRevision.findFirst({
     where: {
       id,
+      appId,
       ...(activeOnly ? { isActive: true } : {}),
     },
   });
@@ -128,6 +131,7 @@ export const getKeywordRevisionById = async (id: string, activeOnly = false) => 
 };
 
 export const createKeywordRevision = async (
+  appId: string,
   data: CreateKeywordRevisionData,
   image?: Express.Multer.File,
 ) => {
@@ -141,6 +145,7 @@ export const createKeywordRevision = async (
     const chapter = await prisma.chapter.findUnique({
       where: {
         id: data.chapterId,
+        appId,
       },
     });
 
@@ -169,6 +174,7 @@ export const createKeywordRevision = async (
     const keywordRevision =
       await prisma.keywordRevision.create({
         data: {
+          appId,
           title: data.title,
           slug,
           description: data.description,
@@ -191,6 +197,7 @@ export const createKeywordRevision = async (
 };
 
 export const updateKeywordRevision = async (
+  appId: string,
   id: string,
   data: UpdateKeywordRevisionData,
   image?: Express.Multer.File,
@@ -208,6 +215,7 @@ export const updateKeywordRevision = async (
       await prisma.keywordRevision.findUnique({
         where: {
           id,
+          appId,
         },
       });
 
@@ -265,6 +273,7 @@ export const updateKeywordRevision = async (
       await prisma.keywordRevision.update({
         where: {
           id,
+          appId,
         },
         data: patch,
       });
@@ -285,11 +294,12 @@ export const updateKeywordRevision = async (
   }
 };
 
-export const toggleStatus = async (id: string) => {
+export const toggleStatus = async (appId: string, id: string) => {
   const keywordRevision =
     await prisma.keywordRevision.findUnique({
       where: {
         id,
+        appId,
       },
     });
 
@@ -300,6 +310,7 @@ export const toggleStatus = async (id: string) => {
   const updated = await prisma.keywordRevision.update({
     where: {
       id,
+      appId,
     },
     data: {
       isActive: !keywordRevision.isActive,
@@ -310,12 +321,14 @@ export const toggleStatus = async (id: string) => {
 };
 
 export const deleteKeywordRevision = async (
+  appId: string,
   id: string,
 ) => {
   const keywordRevision =
     await prisma.keywordRevision.findUnique({
       where: {
         id,
+        appId,
       },
     });
 
@@ -329,6 +342,7 @@ export const deleteKeywordRevision = async (
   await prisma.keywordRevision.delete({
     where: {
       id,
+      appId,
     },
   });
 
@@ -339,11 +353,13 @@ export const deleteKeywordRevision = async (
 
 // Student view: chapters of a class + subject, each with its active keyword revisions
 export const getStudentKeywordRevisions = async (
+  appId: string,
   classId: string,
   subjectId: string,
 ) => {
   const chapters = await prisma.chapter.findMany({
     where: {
+      appId,
       classId,
       subjectId,
       keywordRevisions: {
@@ -378,12 +394,13 @@ export const getStudentKeywordRevisions = async (
 };
 
 export const importKeywordRevisions = async (
+  appId: string,
   chapterId: string,
   buffer: Buffer,
   kind: DocumentKind,
 ) => {
   const chapter = await prisma.chapter.findUnique({
-    where: { id: chapterId },
+    where: { id: chapterId, appId },
     select: { id: true },
   });
 
@@ -457,6 +474,7 @@ export const importKeywordRevisions = async (
     nextOrder = Math.max(nextOrder, order + 1);
 
     rows.push({
+      appId,
       title: entry.title || null,
       slug,
       image: entry.image,
@@ -508,9 +526,9 @@ export const importKeywordRevisions = async (
   };
 };
 
-export const bulkUpdateStatus = async (ids: string[], isActive: boolean) => {
+export const bulkUpdateStatus = async (appId: string, ids: string[], isActive: boolean) => {
   const { count } = await prisma.keywordRevision.updateMany({
-    where: { id: { in: ids } },
+    where: { appId, id: { in: ids } },
     data: { isActive },
   });
 
@@ -521,9 +539,9 @@ export const bulkUpdateStatus = async (ids: string[], isActive: boolean) => {
   return { updated: count, requested: ids.length, isActive };
 };
 
-export const bulkDeleteKeywordRevisions = async (ids: string[]) => {
+export const bulkDeleteKeywordRevisions = async (appId: string, ids: string[]) => {
   const keywordRevisions = await prisma.keywordRevision.findMany({
-    where: { id: { in: ids } },
+    where: { appId, id: { in: ids } },
     select: { id: true, imageKey: true },
   });
 

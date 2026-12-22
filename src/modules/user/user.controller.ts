@@ -55,7 +55,7 @@ export const getUsers = async (
 
     const { page, limit, search } = query.data;
 
-    const result = await userService.getUsers(page, limit, search);
+    const result = await userService.getUsers(req.appId!, page, limit, search);
 
     return sendResponse(res, 200, true, "Users retrieved successfully", result);
   } catch (error) {
@@ -69,7 +69,7 @@ export const getUserById = async (
   next: NextFunction,
 ) => {
   try {
-    const user = await userService.getUserById(req.params.id);
+    const user = await userService.getUserById(req.appId!, req.params.id);
 
     if (!user) {
       return sendResponse(res, 404, true, "User not found");
@@ -87,7 +87,7 @@ export const createUser = async (
   next: NextFunction,
 ) => {
   try {
-    const user = await userService.createUser(req.body);
+    const user = await userService.createUser(req.appId!, req.body);
 
     return sendResponse(res, 201, true, "User created successfully", user);
   } catch (error) {
@@ -101,7 +101,7 @@ export const updateUser = async (
   next: NextFunction,
 ) => {
   try {
-    const user = await userService.updateUser(req.params.id, req.body);
+    const user = await userService.updateUser(req.appId!, req.params.id, req.body);
 
     return sendResponse(res, 200, true, "User updated successfully", user);
   } catch (error) {
@@ -115,7 +115,7 @@ export const toggleStatus = async (
   next: NextFunction,
 ) => {
   try {
-    const user = await userService.toggleStatus(req.params.id);
+    const user = await userService.toggleStatus(req.appId!, req.params.id);
 
     return sendResponse(
       res,
@@ -135,7 +135,7 @@ export const resetDevice = async (
   next: NextFunction,
 ) => {
   try {
-    const user = await userService.resetDevice(req.params.id);
+    const user = await userService.resetDevice(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "User device reset successfully", user);
   } catch (error) {
@@ -149,7 +149,7 @@ export const deleteUser = async (
   next: NextFunction,
 ) => {
   try {
-    await userService.deleteUser(req.params.id);
+    await userService.deleteUser(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "User deleted successfully");
   } catch (error) {
@@ -164,7 +164,7 @@ export const getMe = async (
 ) => {
   try {
     const user = req.user;
-    const profile = await userService.getUserById(user.id);
+    const profile = await userService.getUserById(user.appId, user.id);
 
     return sendResponse(res, 200, true, "User profile fetched successfully", {
       id: user.id,

@@ -34,6 +34,7 @@ export const getKeywordRevisions = async (
     const isActive = req.auth?.type === "STUDENT" ? true : undefined;
 
     const result = await keywordRevisionService.getKeywordRevisions(
+      req.appId!,
       page,
       limit,
       search,
@@ -56,6 +57,7 @@ export const getKeywordRevisionById = async (
 ) => {
   try {
     const keywordRevision = await keywordRevisionService.getKeywordRevisionById(
+      req.appId!,
       req.params.id,
       req.auth?.type === "STUDENT",
     );
@@ -77,6 +79,7 @@ export const createKeywordRevision = async (
 ) => {
   try {
     const keywordRevision = await keywordRevisionService.createKeywordRevision(
+      req.appId!,
       req.body,
       getUploadedFile(req, IMAGE_FIELD_NAME),
     );
@@ -95,6 +98,7 @@ export const updateKeywordRevision = async (
 ) => {
   try {
     const keywordRevision = await keywordRevisionService.updateKeywordRevision(
+      req.appId!,
       req.params.id,
       req.body,
       getUploadedFile(req, IMAGE_FIELD_NAME),
@@ -113,7 +117,7 @@ export const toggleStatus = async (
   next: NextFunction,
 ) => {
   try {
-    const keywordRevision = await keywordRevisionService.toggleStatus(req.params.id);
+    const keywordRevision = await keywordRevisionService.toggleStatus(req.appId!, req.params.id);
 
     return sendResponse(
       res,
@@ -133,7 +137,7 @@ export const deleteKeywordRevision = async (
   next: NextFunction,
 ) => {
   try {
-    await keywordRevisionService.deleteKeywordRevision(req.params.id);
+    await keywordRevisionService.deleteKeywordRevision(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "Keyword revision deleted successfully");
   } catch (error) {
@@ -156,6 +160,7 @@ export const getStudentKeywordRevisions = async (
     const { classId, subjectId } = query.data;
 
     const chapters = await keywordRevisionService.getStudentKeywordRevisions(
+      req.appId!,
       classId,
       subjectId,
     );
@@ -197,6 +202,7 @@ export const importKeywordRevisions = async (
     const { chapterId } = body.data;
 
     const result = await keywordRevisionService.importKeywordRevisions(
+      req.appId!,
       chapterId,
       req.file.buffer,
       kind,
@@ -224,7 +230,7 @@ export const bulkUpdateStatus = async (
   try {
     const { ids, isActive } = req.body as BulkUpdateKeywordRevisionStatusData;
 
-    const result = await keywordRevisionService.bulkUpdateStatus(ids, isActive);
+    const result = await keywordRevisionService.bulkUpdateStatus(req.appId!, ids, isActive);
 
     return sendResponse(
       res,
@@ -246,7 +252,7 @@ export const bulkDeleteKeywordRevisions = async (
   try {
     const { ids } = req.body as BulkDeleteKeywordRevisionsData;
 
-    const result = await keywordRevisionService.bulkDeleteKeywordRevisions(ids);
+    const result = await keywordRevisionService.bulkDeleteKeywordRevisions(req.appId!, ids);
 
     return sendResponse(
       res,

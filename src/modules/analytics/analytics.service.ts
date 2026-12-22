@@ -88,12 +88,14 @@ export const getOverview = async (
 // ============================================================
 
 export const getSubjectAnalytics = async (
+  appId: string,
   userId: string,
   query: AnalyticsQuery,
 ) => {
   const { period, classId, subjectId, chapterId } = query;
 
   const chapterWhere: Prisma.ChapterWhereInput = {
+    appId,
     ...(classId && { classId }),
     ...(subjectId && { subjectId }),
     ...(chapterId && { id: chapterId }),
@@ -150,6 +152,7 @@ export const getSubjectAnalytics = async (
   // 3. Fetch subjects matching the selected scope
   const subjects = await prisma.subject.findMany({
     where: {
+      appId,
       ...(subjectId && { id: subjectId }),
       ...((classId || chapterId) && {
         chapters: {
@@ -208,12 +211,14 @@ export const getSubjectAnalytics = async (
 // ============================================================
 
 export const getChapterAnalytics = async (
+  appId: string,
   userId: string,
   query: ChapterAnalyticsQuery,
 ) => {
   const { period, classId, subjectId, chapterId } = query;
 
   const chapterWhere: Prisma.ChapterWhereInput = {
+    appId,
     classId,
     subjectId,
     ...(chapterId && { id: chapterId }),

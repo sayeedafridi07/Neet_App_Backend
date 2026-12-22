@@ -663,7 +663,7 @@ model Notification {
   data     Json?
 
   targetType NotificationTarget
-  // FCM topic, always prefixed with the app slug, e.g. neet-gu_all
+  // FCM topic: the app's slug, e.g. neet-gu
   topic      String?
   userId     String?
   user       User?              @relation(fields: [userId, appId], references: [id, appId], onDelete: Cascade)

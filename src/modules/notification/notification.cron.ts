@@ -10,7 +10,7 @@ let isProcessing = false;
 export const startNotificationJobs = () => {
   // Send due scheduled notifications. The flag stops overlapping runs in this
   // process; the atomic status claim in dispatchNotification covers other instances.
-  cron.schedule("* * * * *", async () => {
+  cron.schedule("* * * * *", async () => { // Every minute
     if (isProcessing) return;
     isProcessing = true;
 
@@ -25,7 +25,7 @@ export const startNotificationJobs = () => {
 
   // Daily practice reminder for everyone. Personalised reminder times are
   // handled on the device with local notifications.
-  cron.schedule(
+  cron.schedule( // Every day at 7:00 PM IST
     "0 19 * * *",
     () => {
       notifyAllStudents(

@@ -64,6 +64,7 @@ export const getQuizzes = async (
     const isActive = isStudent(req) ? true : undefined;
 
     const result = await quizService.getQuizzes(
+      req.appId!,
       page,
       limit,
       search,
@@ -102,6 +103,7 @@ export const getStudentQuizzes = async (
     const { page, limit, search, chapterId, classId, subjectId, type } = query.data;
 
     const result = await quizService.getQuizzes(
+      req.appId!,
       page,
       limit,
       search,
@@ -135,7 +137,7 @@ export const getQuizById = async (
   next: NextFunction,
 ) => {
   try {
-    const quiz = await quizService.getQuizById(req.params.id, isStudent(req));
+    const quiz = await quizService.getQuizById(req.appId!, req.params.id, isStudent(req));
 
     return sendResponse(res, 200, true, "Quiz retrieved successfully", quiz);
   } catch (error) {
@@ -149,7 +151,7 @@ export const createQuiz = async (
   next: NextFunction,
 ) => {
   try {
-    const quiz = await quizService.createQuiz(req.body);
+    const quiz = await quizService.createQuiz(req.appId!, req.body);
 
     return sendResponse(res, 201, true, "Quiz created successfully", quiz);
   } catch (error) {
@@ -163,7 +165,7 @@ export const updateQuiz = async (
   next: NextFunction,
 ) => {
   try {
-    const quiz = await quizService.updateQuiz(req.params.id, req.body);
+    const quiz = await quizService.updateQuiz(req.appId!, req.params.id, req.body);
 
     return sendResponse(res, 200, true, "Quiz updated successfully", quiz);
   } catch (error) {
@@ -177,7 +179,7 @@ export const deleteQuiz = async (
   next: NextFunction,
 ) => {
   try {
-    await quizService.deleteQuiz(req.params.id);
+    await quizService.deleteQuiz(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "Quiz deleted successfully");
   } catch (error) {
@@ -203,6 +205,7 @@ export const getQuestions = async (
     const isActive = isStudent(req) ? true : undefined;
 
     const result = await quizService.getQuestions(
+      req.appId!,
       req.params.quizId,
       page,
       limit,
@@ -226,6 +229,7 @@ export const getQuestionById = async (
 ) => {
   try {
     const question = await quizService.getQuestionById(
+      req.appId!,
       req.params.quizId,
       req.params.questionId,
       isStudent(req),
@@ -250,6 +254,7 @@ export const createQuestion = async (
 ) => {
   try {
     const question = await quizService.createQuestion(
+      req.appId!,
       req.params.quizId,
       req.body,
       getQuestionImages(req),
@@ -278,6 +283,7 @@ export const importQuestions = async (
     }
 
     const result = await quizService.importQuestions(
+      req.appId!,
       req.params.quizId,
       req.file.buffer,
       getDocumentKind(req.file.mimetype, req.file.originalname) ?? "docx",
@@ -314,6 +320,7 @@ export const updateQuestion = async (
 ) => {
   try {
     const question = await quizService.updateQuestion(
+      req.appId!,
       req.params.quizId,
       req.params.questionId,
       req.body,
@@ -338,7 +345,7 @@ export const deleteQuestion = async (
   next: NextFunction,
 ) => {
   try {
-    await quizService.deleteQuestion(req.params.quizId, req.params.questionId);
+    await quizService.deleteQuestion(req.appId!, req.params.quizId, req.params.questionId);
 
     return sendResponse(res, 200, true, "Question deleted successfully");
   } catch (error) {
@@ -353,6 +360,7 @@ export const getOptions = async (
 ) => {
   try {
     const question = await quizService.getQuestionById(
+      req.appId!,
       req.params.quizId,
       req.params.questionId,
     );
@@ -406,6 +414,7 @@ export const startQuiz = async (
 ) => {
   try {
     const result = await attemptService.startQuiz(
+      req.appId!,
       req.params.quizId,
       getUserId(req),
       req.body,
@@ -521,6 +530,7 @@ export const bulkUpdateQuestionStatus = async (
     const { ids, isActive } = req.body as BulkUpdateQuestionStatusData;
 
     const result = await quizService.bulkUpdateQuestionStatus(
+      req.appId!,
       req.params.quizId,
       ids,
       isActive,
@@ -546,7 +556,7 @@ export const bulkDeleteQuestions = async (
   try {
     const { ids } = req.body as BulkDeleteQuestionsData;
 
-    const result = await quizService.bulkDeleteQuestions(req.params.quizId, ids);
+    const result = await quizService.bulkDeleteQuestions(req.appId!, req.params.quizId, ids);
 
     return sendResponse(
       res,

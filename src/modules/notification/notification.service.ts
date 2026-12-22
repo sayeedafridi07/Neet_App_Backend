@@ -3,8 +3,6 @@ import prisma from "../../config/prisma.js";
 import messaging from "../../config/firebase.js";
 import { AppError } from "../../utils/app-error.js";
 import {
-  DEFAULT_TOPIC,
-  NOTIFICATION_TOPICS,
   type CreateNotificationData,
   type GetMyNotificationsQuery,
   type GetNotificationsQuery,
@@ -19,23 +17,18 @@ const INVALID_TOKEN_ERRORS = [
   "messaging/invalid-registration-token",
 ];
 
+// Every student device subscribes to its app's slug (e.g. neet-gu), so a
+// broadcast only reaches the students of one app
+const getAppTopic = async (appId: string) => {
+  const app = await prisma.app.findUniqueOrThrow({
+    where: { id: appId },
+    select: { slug: true },
+  });
+
+  return app.slug;
+};
+
 // ─── FCM token ──────────────────────────────────────────────────────────────
-
-const subscribeToTopics = async (token: string) => {
-  if (!messaging) return;
-
-  for (const topic of NOTIFICATION_TOPICS) {
-    await messaging.subscribeToTopic(token, topic);
-  }
-};
-
-const unsubscribeFromTopics = async (token: string) => {
-  if (!messaging) return;
-
-  for (const topic of NOTIFICATION_TOPICS) {
-    await messaging.unsubscribeFromTopic(token, topic);
-  }
-};
 
 // Handles first registration and token refresh (single device per user)
 export const registerToken = async (user: User, fcmToken: string) => {
@@ -55,22 +48,26 @@ export const registerToken = async (user: User, fcmToken: string) => {
     ]);
   }
 
+  if (!messaging) return;
+
   try {
+    const topic = await getAppTopic(user.appId);
+
     if (oldToken && oldToken !== fcmToken) {
-      await unsubscribeFromTopics(oldToken);
+      await messaging.unsubscribeFromTopic(oldToken, topic);
     }
 
     // Idempotent on FCM's side, so re-subscribing an unchanged token is fine
-    await subscribeToTopics(fcmToken);
+    await messaging.subscribeToTopic(fcmToken, topic);
   } catch (error) {
-    console.error("Failed to update FCM topic subscriptions", error);
+    console.error("Failed to update FCM topic subscription", error);
   }
 };
 
 export const removeToken = async (userId: string) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { fcmToken: true },
+    select: { fcmToken: true, app: { select: { slug: true } } },
   });
 
   if (!user?.fcmToken) return;
@@ -81,9 +78,9 @@ export const removeToken = async (userId: string) => {
   });
 
   try {
-    await unsubscribeFromTopics(user.fcmToken);
+    await messaging?.unsubscribeFromTopic(user.fcmToken, user.app.slug);
   } catch (error) {
-    console.error("Failed to unsubscribe FCM token from topics", error);
+    console.error("Failed to unsubscribe FCM token from topic", error);
   }
 };
 
@@ -179,10 +176,10 @@ export const processScheduledNotifications = async () => {
 
 // ─── Admin ──────────────────────────────────────────────────────────────────
 
-export const createNotification = async (data: CreateNotificationData) => {
+export const createNotification = async (appId: string, data: CreateNotificationData) => {
   if (data.userId) {
     const user = await prisma.user.findUnique({
-      where: { id: data.userId },
+      where: { id: data.userId, appId },
       select: { id: true },
     });
 
@@ -191,14 +188,18 @@ export const createNotification = async (data: CreateNotificationData) => {
     }
   }
 
+  const topic =
+    data.targetType === "TOPIC" ? await getAppTopic(appId) : undefined;
+
   const notification = await prisma.notification.create({
     data: {
+      appId,
       title: data.title,
       body: data.body,
       imageUrl: data.imageUrl,
       data: data.data,
       targetType: data.targetType,
-      topic: data.topic,
+      topic,
       userId: data.userId,
       status: data.scheduledAt ? "SCHEDULED" : "PENDING",
       scheduledAt: data.scheduledAt,
@@ -216,7 +217,7 @@ export const createNotification = async (data: CreateNotificationData) => {
   });
 };
 
-export const getNotifications = async ({
+export const getNotifications = async (appId: string, {
   page,
   limit,
   targetType,
@@ -225,6 +226,7 @@ export const getNotifications = async ({
   const skip = (page - 1) * limit;
 
   const where: Prisma.NotificationWhereInput = {
+    appId,
     targetType,
     status,
   };
@@ -269,9 +271,9 @@ export const getNotifications = async ({
   };
 };
 
-export const cancelNotification = async (id: string) => {
+export const cancelNotification = async (appId: string, id: string) => {
   const { count } = await prisma.notification.updateMany({
-    where: { id, status: "SCHEDULED" },
+    where: { id, appId, status: "SCHEDULED" },
     data: { status: "CANCELLED" },
   });
 
@@ -284,9 +286,9 @@ export const cancelNotification = async (id: string) => {
   });
 };
 
-export const retryNotification = async (id: string) => {
+export const retryNotification = async (appId: string, id: string) => {
   const { count } = await prisma.notification.updateMany({
-    where: { id, status: "FAILED" },
+    where: { id, appId, status: "FAILED" },
     data: { status: "PENDING", error: null },
   });
 
@@ -304,32 +306,45 @@ export const retryNotification = async (id: string) => {
 // ─── Automated ──────────────────────────────────────────────────────────────
 
 /**
- * Fire-and-forget broadcast to all students. Never throws, so a failed
- * notification can't break the request that triggered it.
+ * Broadcast to the students of every active app. Never throws, so a failure in
+ * one app can't stop the others or break the caller.
  */
-export const notifyAllStudents = (
+export const notifyAllStudents = async (
   title: string,
   body: string,
   data?: Record<string, string>,
 ) => {
-  createNotification({
-    title,
-    body,
-    data,
-    targetType: "TOPIC",
-    topic: DEFAULT_TOPIC,
-  }).catch((error) => {
-    console.error("Failed to send broadcast notification", error);
-  });
+  try {
+    const apps = await prisma.app.findMany({
+      where: { isActive: true },
+      select: { id: true },
+    });
+
+    await Promise.all(
+      apps.map((app) =>
+        createNotification(app.id, {
+          title,
+          body,
+          data,
+          targetType: "TOPIC",
+        }).catch((error) => {
+          console.error("Failed to send broadcast notification", error);
+        }),
+      ),
+    );
+  } catch (error) {
+    console.error("Failed to send broadcast notifications", error);
+  }
 };
 
 // ─── Student ────────────────────────────────────────────────────────────────
 
-// Notifications a student may see: their own, plus broadcasts on eligible
-// topics sent after they joined
+// Notifications a student may see: their own, plus broadcasts to their app
+// sent after they joined
 const visibleTo = (
-  user: Pick<User, "id" | "createdAt">,
+  user: Pick<User, "id" | "appId" | "createdAt">,
 ): Prisma.NotificationWhereInput => ({
+  appId: user.appId,
   status: "SENT",
   OR: [
     {
@@ -338,7 +353,6 @@ const visibleTo = (
     },
     {
       targetType: "TOPIC",
-      topic: { in: [...NOTIFICATION_TOPICS] },
       sentAt: { gte: user.createdAt },
     },
   ],
@@ -421,7 +435,7 @@ export const markAsRead = async (user: User, id: string) => {
 
   // skipDuplicates keeps repeated calls idempotent
   await prisma.notificationRead.createMany({
-    data: [{ notificationId: id, userId: user.id }],
+    data: [{ appId: user.appId, notificationId: id, userId: user.id }],
     skipDuplicates: true,
   });
 };
@@ -435,7 +449,11 @@ export const markAllAsRead = async (user: User) => {
   });
 
   const { count } = await prisma.notificationRead.createMany({
-    data: unread.map(({ id }) => ({ notificationId: id, userId: user.id })),
+    data: unread.map(({ id }) => ({
+      appId: user.appId,
+      notificationId: id,
+      userId: user.id,
+    })),
     skipDuplicates: true,
   });
 

@@ -1,23 +1,23 @@
+import type { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../../config/prisma.js";
 import { AppError } from "../../utils/app-error.js";
 import { generateSlug } from "../../utils/slug.js";
 import type { CreateClassData, UpdateClassData } from "./class.schema.js";
 
 export const getClasses = async (
+  appId: string,
   page: number,
   limit: number,
   search?: string,
 ) => {
   const skip = (page - 1) * limit;
 
-  const where = search
-    ? {
-        name: {
-          contains: search,
-          mode: "insensitive" as const,
-        },
-      }
-    : {};
+  const where: Prisma.AcademicClassWhereInput = {
+    appId,
+    ...(search && {
+      name: { contains: search, mode: "insensitive" },
+    }),
+  };
 
   const [classes, total] = await Promise.all([
     prisma.academicClass.findMany({
@@ -43,20 +43,21 @@ export const getClasses = async (
   };
 };
 
-export const getClassById = async (id: string) => {
+export const getClassById = async (appId: string, id: string) => {
   return prisma.academicClass.findUnique({
     where: {
       id,
+      appId,
     },
   });
 };
 
-export const createClass = async (data: CreateClassData) => {
+export const createClass = async (appId: string, data: CreateClassData) => {
   const slug = generateSlug(data.name);
 
   const existingClass = await prisma.academicClass.findUnique({
     where: {
-      slug,
+      appId_slug: { appId, slug },
     },
   });
 
@@ -67,11 +68,16 @@ export const createClass = async (data: CreateClassData) => {
   // Default to the end of the list when no order is given
   const order =
     data.order ??
-    ((await prisma.academicClass.aggregate({ _max: { order: true } }))._max.order ??
-      0) + 1;
+    ((
+      await prisma.academicClass.aggregate({
+        where: { appId },
+        _max: { order: true },
+      })
+    )._max.order ?? 0) + 1;
 
   return prisma.academicClass.create({
     data: {
+      appId,
       name: data.name,
       slug,
       order,
@@ -79,10 +85,15 @@ export const createClass = async (data: CreateClassData) => {
   });
 };
 
-export const updateClass = async (id: string, data: UpdateClassData) => {
+export const updateClass = async (
+  appId: string,
+  id: string,
+  data: UpdateClassData,
+) => {
   const academicClass = await prisma.academicClass.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -93,15 +104,17 @@ export const updateClass = async (id: string, data: UpdateClassData) => {
   return prisma.academicClass.update({
     where: {
       id,
+      appId,
     },
     data,
   });
 };
 
-export const deleteClass = async (id: string) => {
+export const deleteClass = async (appId: string, id: string) => {
   const academicClass = await prisma.academicClass.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -112,14 +125,16 @@ export const deleteClass = async (id: string) => {
   await prisma.academicClass.delete({
     where: {
       id,
+      appId,
     },
   });
 };
 
-export const togglePremium = async (id: string) => {
+export const togglePremium = async (appId: string, id: string) => {
   const academicClass = await prisma.academicClass.findUnique({
     where: {
       id,
+      appId,
     },
   });
 
@@ -130,6 +145,7 @@ export const togglePremium = async (id: string) => {
   return prisma.academicClass.update({
     where: {
       id,
+      appId,
     },
     data: {
       isPremium: !academicClass.isPremium,

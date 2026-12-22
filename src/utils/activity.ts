@@ -15,7 +15,7 @@ const recorded = new Map<string, string>();
  * Fire-and-forget: marks the user active for today and bumps lastActiveAt.
  * Never throws — activity tracking must not break the request.
  */
-export const trackUserActivity = (userId: string) => {
+export const trackUserActivity = (userId: string, appId: string) => {
   const today = istDateString();
 
   if (recorded.get(userId) === today) return;
@@ -26,7 +26,7 @@ export const trackUserActivity = (userId: string) => {
   Promise.all([
     prisma.userDailyActivity.upsert({
       where: { userId_date: { userId, date } },
-      create: { userId, date },
+      create: { userId, appId, date },
       update: {},
     }),
     prisma.user.update({

@@ -132,6 +132,7 @@ export const createNotification = async (
 ) => {
   try {
     const notification = await notificationService.createNotification(
+      req.appId!,
       req.body,
     );
 
@@ -161,7 +162,7 @@ export const getNotifications = async (
       return sendValidationError(res, query.error);
     }
 
-    const result = await notificationService.getNotifications(query.data);
+    const result = await notificationService.getNotifications(req.appId!, query.data);
 
     return sendResponse(
       res,
@@ -182,6 +183,7 @@ export const cancelNotification = async (
 ) => {
   try {
     const notification = await notificationService.cancelNotification(
+      req.appId!,
       req.params.id,
     );
 
@@ -204,6 +206,7 @@ export const retryNotification = async (
 ) => {
   try {
     const notification = await notificationService.retryNotification(
+      req.appId!,
       req.params.id,
     );
 

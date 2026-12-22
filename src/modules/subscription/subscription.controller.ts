@@ -30,7 +30,7 @@ export const getSubscriptionPlans = async (
     // Students only see active plans; admins can filter freely
     const isActive = req.auth?.type === "STUDENT" ? true : isActiveFilter;
 
-    const result = await subscriptionService.getSubscriptionPlans(page, limit, search, isActive);
+    const result = await subscriptionService.getSubscriptionPlans(req.appId!, page, limit, search, isActive);
 
     return sendResponse(res, 200, true, "Subscription plans retrieved successfully", result);
   } catch (error) {
@@ -45,6 +45,7 @@ export const getSubscriptionPlanById = async (
 ) => {
   try {
     const plan = await subscriptionService.getSubscriptionPlanById(
+      req.appId!,
       req.params.id,
       req.auth?.type === "STUDENT",
     );
@@ -61,7 +62,7 @@ export const createSubscriptionPlan = async (
   next: NextFunction,
 ) => {
   try {
-    const plan = await subscriptionService.createSubscriptionPlan(req.body);
+    const plan = await subscriptionService.createSubscriptionPlan(req.appId!, req.body);
 
     return sendResponse(res, 201, true, "Subscription plan created successfully", plan);
   } catch (error) {
@@ -75,7 +76,7 @@ export const updateSubscriptionPlan = async (
   next: NextFunction,
 ) => {
   try {
-    const plan = await subscriptionService.updateSubscriptionPlan(req.params.id, req.body);
+    const plan = await subscriptionService.updateSubscriptionPlan(req.appId!, req.params.id, req.body);
 
     return sendResponse(res, 200, true, "Subscription plan updated successfully", plan);
   } catch (error) {
@@ -89,7 +90,7 @@ export const toggleStatus = async (
   next: NextFunction,
 ) => {
   try {
-    const plan = await subscriptionService.toggleStatus(req.params.id);
+    const plan = await subscriptionService.toggleStatus(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "Subscription plan status updated successfully", plan);
   } catch (error) {
@@ -103,7 +104,7 @@ export const deleteSubscriptionPlan = async (
   next: NextFunction,
 ) => {
   try {
-    await subscriptionService.deleteSubscriptionPlan(req.params.id);
+    await subscriptionService.deleteSubscriptionPlan(req.appId!, req.params.id);
 
     return sendResponse(res, 200, true, "Subscription plan deleted successfully");
   } catch (error) {
@@ -117,7 +118,7 @@ export const deleteSubscriptionPlan = async (
 
 export const checkout = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const order = await subscriptionService.checkout(req.user!.id, req.body);
+    const order = await subscriptionService.checkout(req.appId!, req.user!.id, req.body);
 
     return sendResponse(res, 201, true, "Checkout created successfully", order);
   } catch (error) {
@@ -189,7 +190,7 @@ export const getSubscriptions = async (req: Request, res: Response, next: NextFu
       return sendValidationError(res, query.error);
     }
 
-    const result = await subscriptionService.getSubscriptions(query.data);
+    const result = await subscriptionService.getSubscriptions(req.appId!, query.data);
 
     return sendResponse(res, 200, true, "Subscriptions retrieved successfully", result);
   } catch (error) {
@@ -205,7 +206,7 @@ export const getPayments = async (req: Request, res: Response, next: NextFunctio
       return sendValidationError(res, query.error);
     }
 
-    const result = await subscriptionService.getPayments(query.data);
+    const result = await subscriptionService.getPayments(req.appId!, query.data);
 
     return sendResponse(res, 200, true, "Payments retrieved successfully", result);
   } catch (error) {

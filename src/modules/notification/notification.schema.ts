@@ -1,11 +1,5 @@
 import { z } from "zod";
 
-// FCM topics every student device is subscribed to on token registration.
-// A student sees broadcasts sent to any of these topics.
-export const NOTIFICATION_TOPICS = ["GEMINEET"] as const;
-
-export const DEFAULT_TOPIC = NOTIFICATION_TOPICS[0];
-
 const targetTypes = ["TOPIC", "USER"] as const;
 
 const statuses = [
@@ -40,8 +34,8 @@ export const createNotificationSchema = z
     // FCM data payloads only accept string values
     data: z.record(z.string(), z.string()).optional(),
 
+    // TOPIC reaches every student of the app: the app's slug is the FCM topic
     targetType: z.enum(targetTypes),
-    topic: z.enum(NOTIFICATION_TOPICS).optional(),
     userId: z.uuid().optional(),
 
     // ISO string with offset, e.g. 2026-12-10T18:30:00.000Z; stored in UTC
@@ -53,14 +47,6 @@ export const createNotificationSchema = z
   })
   .superRefine((data, ctx) => {
     if (data.targetType === "TOPIC") {
-      if (!data.topic) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["topic"],
-          message: "Topic is required for topic notifications",
-        });
-      }
-
       if (data.userId) {
         ctx.addIssue({
           code: "custom",
@@ -76,14 +62,6 @@ export const createNotificationSchema = z
           code: "custom",
           path: ["userId"],
           message: "User is required for user notifications",
-        });
-      }
-
-      if (data.topic) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["topic"],
-          message: "Topic is not allowed for user notifications",
         });
       }
     }
