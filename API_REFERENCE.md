@@ -298,3 +298,15 @@ Invalid questions are skipped and reported; valid ones are imported.
 | GET | `/dashboard/overview` | — |
 | GET | `/dashboard/user-trends` | `?year` (default current year) |
 | GET | `/dashboard/active-users` | `?days` (DAU series length, default 30) `&inactiveAfterDays` (default 30) |
+
+### 4.12 Apps — `/apps`
+One app per exam and language. `ADMIN` only sees apps assigned to them; `SUPER_ADMIN` sees all.
+
+| Method | Path | Auth | Body |
+|---|---|---|---|
+| GET | `/apps` | A | — (not paginated) |
+| GET | `/apps/:id` | A | — |
+| POST | `/apps` | SA | `{ name (min 2), exam (NEET, JEE), language (EN, GU, HI) }`; `slug` is generated, e.g. `neet-gu` |
+| PATCH | `/apps/:id` | SA | `{ name }` (exam and language cannot be changed) |
+| PATCH | `/apps/:id/status` | SA | — (toggles `isActive`) |
+| DELETE | `/apps/:id` | SA | `409` if the app still has users, content or other data |
