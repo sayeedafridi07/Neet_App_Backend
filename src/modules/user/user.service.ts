@@ -113,6 +113,8 @@ export const getUsers = async (
       },
       omit: {
         accessToken: true,
+        refreshToken: true,
+        refreshTokenExpiresAt: true,
       },
       include: activeSubscriptionInclude(),
     }),
@@ -141,6 +143,8 @@ export const getUserById = async (appId: string, id: string) => {
     },
     omit: {
       accessToken: true,
+      refreshToken: true,
+      refreshTokenExpiresAt: true,
     },
     include: activeSubscriptionInclude(),
   });
@@ -167,6 +171,8 @@ export const createUser = async (appId: string, data: CreateUserData) => {
     },
     omit: {
       accessToken: true,
+      refreshToken: true,
+      refreshTokenExpiresAt: true,
     },
     include: activeSubscriptionInclude(),
   });
@@ -205,6 +211,8 @@ export const updateUser = async (appId: string, id: string, data: UpdateUserData
     },
     omit: {
       accessToken: true,
+      refreshToken: true,
+      refreshTokenExpiresAt: true,
     },
     include: activeSubscriptionInclude(),
     data,
@@ -232,6 +240,8 @@ export const toggleStatus = async (appId: string, id: string) => {
     },
     omit: {
       accessToken: true,
+      refreshToken: true,
+      refreshTokenExpiresAt: true,
     },
     include: activeSubscriptionInclude(),
     data: {
@@ -261,12 +271,16 @@ export const resetDevice = async (appId: string, id: string) => {
     },
     omit: {
       accessToken: true,
+      refreshToken: true,
+      refreshTokenExpiresAt: true,
     },
     include: activeSubscriptionInclude(),
     data: {
       deviceId: null,
       // End the old device's session so it can't keep using the account
       accessToken: null,
+      refreshToken: null,
+      refreshTokenExpiresAt: null,
     },
   });
 
@@ -326,7 +340,7 @@ export const updateProfile = async (
 
     updated = await prisma.user.update({
       where: { id },
-      omit: { accessToken: true },
+      omit: { accessToken: true, refreshToken: true, refreshTokenExpiresAt: true },
       include: activeSubscriptionInclude(),
       data: { ...fields, profileImageKey },
     });

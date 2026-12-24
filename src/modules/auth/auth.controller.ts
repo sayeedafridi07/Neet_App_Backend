@@ -56,6 +56,28 @@ export const logout = async (
   }
 };
 
+// Public: the access token may already have expired. Students send
+// x-device-id too, checked against their bound device
+export const refresh = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { refreshToken } = req.body;
+    const deviceId = req.headers["x-device-id"];
+
+    const result = await authService.refresh(
+      refreshToken,
+      typeof deviceId === "string" ? deviceId : undefined,
+    );
+
+    return sendResponse(res, 200, true, "Token refreshed successfully", result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const sendOtp = async (
   req: Request,
   res: Response,

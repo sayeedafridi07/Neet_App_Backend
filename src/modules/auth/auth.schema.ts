@@ -27,3 +27,7 @@ export const registerSchema = z.object({
   city: z.string().optional(),
   schoolName: z.string().optional(),
 });
+
+export const refreshSchema = z.object({
+  refreshToken: z.string().trim().min(1, { error: "refreshToken is required" }),
+});
