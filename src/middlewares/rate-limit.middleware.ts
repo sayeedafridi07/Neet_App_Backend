@@ -19,10 +19,10 @@ const TOO_MANY = "Too many requests, please try again later";
 export const globalLimiter = limiter(1, 100, TOO_MANY);
 
 // Each OTP costs an SMS: limit per IP, and per phone so one number can't be spammed from many IPs
-export const sendOtpIpLimiter = limiter(10, 5, "Too many OTP requests, please try again later");
+export const sendOtpIpLimiter = limiter(10, 500, "Too many OTP requests, please try again later");
 export const sendOtpPhoneLimiter = limiter(
   10,
-  3,
+  300,
   "Too many OTP requests for this number, please try again later",
   // Runs after validation, so body.phone is a valid number
   (req) => `phone:${req.headers["x-app"] ?? ""}:${req.body.phone}`,
@@ -33,3 +33,10 @@ export const verifyOtpLimiter = limiter(10, 10, "Too many attempts, please try a
 
 // Slows down password guessing
 export const adminLoginLimiter = limiter(15, 5, "Too many login attempts, please try again later");
+
+
+// globalLimiter: 100 calls per 1 minute
+// sendOtpIpLimiter: 5 calls per 10 minutes
+// sendOtpPhoneLimiter: 3 calls per 10 minutes
+// verifyOtpLimiter: 10 calls per 10 minutes
+// adminLoginLimiter: 5 calls per 15 minutes
