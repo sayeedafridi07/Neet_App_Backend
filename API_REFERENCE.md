@@ -21,7 +21,7 @@ List endpoints accept `?page=1&limit=20&search=…` (`limit` max 100) and return
 ### Authentication
 | Header | Required for | Notes |
 |---|---|---|
-| `Authorization: Bearer <accessToken>` | All protected routes | JWT. Only the **latest** token is valid (stored on the user/admin row), so logging in again invalidates older sessions. |
+| `Authorization: Bearer <accessToken>` | All protected routes | JWT, valid for **15 minutes**; get a new one from `POST /auth/refresh`. Only the **latest** token is valid (stored on the user/admin row), so logging in again invalidates older sessions. |
 | `x-device-id: <device id>` | Students | Bound at `register` for new users, or at `verify-otp` for registered users (`profileComplete: true`) with no device bound. `verify-otp` and `register` return `400` if it is missing. Requests from a different device get `401 Unauthorized device detected` until an admin calls *reset-device*. |
 | `x-app: <app slug>` | Admins on app-specific routes; student `send-otp` and `verify-otp` | The app to work on, e.g. `neet-gu`. `400` if missing, `404` if unknown, `403` if the app is inactive or not assigned to the admin. Ignored for logged-in students, whose app comes from their account (also `403` if inactive). Not needed for admin login, `/admins` and `/apps`. |
 
@@ -75,11 +75,11 @@ Admin (standalone)
 ### Models
 All models have `id` (uuid), `createdAt`, `updatedAt` unless noted.
 
-**User** — `phone` (unique), `name?`, `targetYear?`, `city?`, `schoolName?`, `profileComplete` (default false), `isActive` (default true), `deviceId?`, `fcmToken?`, `accessToken?`, `lastActiveAt?`
+**User** — `phone` (unique), `name?`, `targetYear?`, `city?`, `schoolName?`, `profileComplete` (default false), `isActive` (default true), `deviceId?`, `fcmToken?`, `accessToken?`, `refreshToken?` (SHA-256 hash), `refreshTokenExpiresAt?`, `lastActiveAt?`
 
 **UserDailyActivity** — `userId`, `date` (one row per user per IST day; powers DAU/WAU/MAU)
 
-**Admin** — `email` (unique), `password` (bcrypt), `name?`, `role` (default ADMIN), `isActive`, `accessToken?`
+**Admin** — `email` (unique), `password` (bcrypt), `name?`, `role` (default ADMIN), `isActive`, `accessToken?`, `refreshToken?` (SHA-256 hash), `refreshTokenExpiresAt?`
 
 **Subject** — `name`, `slug` (unique, auto-generated)
 
@@ -114,7 +114,7 @@ All models have `id` (uuid), `createdAt`, `updatedAt` unless noted.
 ```
 1. POST /auth/send-otp          { phone }             + x-app        → reqId
 2. POST /auth/verify-otp        { otp, reqId }        + x-app + x-device-id
-        → accessToken, user.profileComplete
+        → accessToken, refreshToken, user.profileComplete
 3. if !profileComplete:
    POST /auth/register          { name, ... }         + Bearer + x-device-id
 4. GET  /auth/me                                       (on app start)
@@ -123,7 +123,9 @@ All models have `id` (uuid), `createdAt`, `updatedAt` unless noted.
              → open Razorpay checkout with { orderId, amount, currency, keyId }
              POST /subscriptions/verify-payment { razorpayOrderId, razorpayPaymentId, razorpaySignature }
              GET  /subscriptions/me
-7. POST /auth/logout
+7. On 401 "Session expired": POST /auth/refresh { refreshToken } + x-device-id
+        → new accessToken + refreshToken (save both); if this also fails, log in again
+8. POST /auth/logout
 ```
 
 > Note: with `NODE_ENV=development` no SMS is sent and the only accepted OTP is `000000`. The same phone has a separate account in each app.
@@ -133,7 +135,7 @@ All models have `id` (uuid), `createdAt`, `updatedAt` unless noted.
 Content must be created top-down because each level references the one above:
 
 ```
-1. POST /auth/admin/login              { email, password } → accessToken
+1. POST /auth/admin/login              { email, password } → accessToken, refreshToken
 2. POST /subjects                      { name }            → subjectId
 3. POST /classes                       { name }            → classId
 4. POST /chapters                      { name, order, classId, subjectId } → chapterId
@@ -157,13 +159,14 @@ Legend — **Auth**: `Public`, `S` = STUDENT, `A` = ADMIN + SUPER_ADMIN, `SA` = 
 ### 4.1 Auth — `/auth`
 | Method | Path | Auth | Body | Returns |
 |---|---|---|---|---|
-| POST | `/auth/admin/login` | Public | `{ email, password (min 6) }` | `{ accessToken, user: { id, email, name, role } }` |
+| POST | `/auth/admin/login` | Public | `{ email, password (min 6) }` | `{ accessToken, refreshToken, user: { id, email, name, role } }` |
 | POST | `/auth/admin/logout` | A | — | — |
 | GET | `/auth/admin/me` | A | — | current admin |
 | POST | `/auth/send-otp` | Public + `x-app` | `{ phone }` (10 digits, starts 6–9) | `{ reqId }` |
-| POST | `/auth/verify-otp` | Public + `x-app` + `x-device-id` | `{ otp (6 digits), reqId }` | `{ accessToken, user: { id, phone, name, targetYear, city, schoolName, profileComplete } }` |
+| POST | `/auth/verify-otp` | Public + `x-app` + `x-device-id` | `{ otp (6 digits), reqId }` | `{ accessToken, refreshToken, user: { id, phone, name, targetYear, city, schoolName, profileComplete } }` |
 | POST | `/auth/register` | S | `{ name (min 2), targetYear? (int ≥ current year), city?, schoolName? }` | user profile (sets `profileComplete=true`) |
-| POST | `/auth/logout` | S | — | — |
+| POST | `/auth/refresh` | Public (+ `x-device-id` for students) | `{ refreshToken }` | `{ accessToken, refreshToken }`. Refresh tokens last 30 days and work **once**: save the new pair every time. `401` if expired, already used, logged out, disabled or wrong device. |
+| POST | `/auth/logout` | S | — | — (also ends the refresh token) |
 | GET | `/auth/me` | S | — | user profile |
 
 ### 4.2 Admins — `/admins` (A)
@@ -186,7 +189,7 @@ Admins can only view; every change is `SUPER_ADMIN` only. Responses include the 
 | POST | `/users` | `{ phone, name?, targetYear?, city?, schoolName?, profileComplete? }` |
 | PATCH | `/users/:id` | any of the create fields (≥1 required) |
 | PATCH | `/users/:id/status` | — (toggles `isActive`) |
-| PATCH | `/users/:id/reset-device` | — (clears bound `deviceId` and ends the student's current session) |
+| PATCH | `/users/:id/reset-device` | — (clears bound `deviceId` and ends the student's current session, refresh token included) |
 | DELETE | `/users/:id` | SA only |
 
 ### 4.4 Subjects — `/subjects` (A)

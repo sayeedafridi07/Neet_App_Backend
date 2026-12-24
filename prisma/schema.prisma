@@ -70,23 +70,26 @@ model AdminAppAccess {
 }
 
 model User {
-  id              String    @id @default(uuid())
-  appId           String
-  app             App       @relation(fields: [appId], references: [id], onDelete: Restrict)
-  phone           String
-  name            String?
-  targetYear      Int?
-  city            String?
-  schoolName      String?
-  profileImageKey String?
-  profileComplete Boolean   @default(false)
-  isActive        Boolean   @default(true)
-  deviceId        String?
-  fcmToken        String?
-  accessToken     String?
-  lastActiveAt    DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                    String    @id @default(uuid())
+  appId                 String
+  app                   App       @relation(fields: [appId], references: [id], onDelete: Restrict)
+  phone                 String
+  name                  String?
+  targetYear            Int?
+  city                  String?
+  schoolName            String?
+  profileImageKey       String?
+  profileComplete       Boolean   @default(false)
+  isActive              Boolean   @default(true)
+  deviceId              String?
+  fcmToken              String?
+  accessToken           String?
+  // SHA-256 of the current refresh token; only one session at a time
+  refreshToken          String?   @unique
+  refreshTokenExpiresAt DateTime?
+  lastActiveAt          DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   quizAttempts      QuizAttempt[]
   subscriptions     Subscription[]
@@ -121,15 +124,18 @@ model UserDailyActivity {
 }
 
 model Admin {
-  id          String    @id @default(uuid())
-  email       String    @unique
-  password    String
-  name        String?
-  role        AdminRole @default(ADMIN)
-  isActive    Boolean   @default(true)
-  accessToken String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id                    String    @id @default(uuid())
+  email                 String    @unique
+  password              String
+  name                  String?
+  role                  AdminRole @default(ADMIN)
+  isActive              Boolean   @default(true)
+  accessToken           String?
+  // SHA-256 of the current refresh token; only one session at a time
+  refreshToken          String?   @unique
+  refreshTokenExpiresAt DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   appAccess AdminAppAccess[]
 }

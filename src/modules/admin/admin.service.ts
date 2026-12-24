@@ -9,6 +9,8 @@ const adminQuery = {
   omit: {
     password: true,
     accessToken: true,
+    refreshToken: true,
+    refreshTokenExpiresAt: true,
   },
   include: {
     appAccess: {
