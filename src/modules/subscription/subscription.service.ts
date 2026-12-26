@@ -226,13 +226,13 @@ export const checkout = async (appId: string, userId: string, { planId }: Checko
 };
 
 const isValidSignature = (
-  orderId: string,
-  paymentId: string,
+  payload: string | Buffer,
   signature: string,
+  secret: string,
 ) => {
   const expected = crypto
-    .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
-    .update(`${orderId}|${paymentId}`)
+    .createHmac("sha256", secret)
+    .update(payload)
     .digest("hex");
 
   const a = Buffer.from(expected);
@@ -240,6 +240,53 @@ const isValidSignature = (
 
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
+
+// Marks a paid order SUCCESS and activates its subscription. Called by both
+// verify-payment and the webhook; only the first call activates. The caller
+// must have checked Razorpay's signature.
+const activatePayment = (
+  payment: Prisma.PaymentGetPayload<{ include: { subscription: true } }>,
+  razorpayPaymentId: string,
+  razorpaySignature?: string,
+) =>
+  prisma.$transaction(async (tx) => {
+    const now = new Date();
+
+    const claimed = await tx.payment.updateMany({
+      where: { id: payment.id, status: { notIn: ["SUCCESS", "REFUNDED"] } },
+      data: {
+        status: "SUCCESS",
+        providerPaymentId: razorpayPaymentId,
+        providerSignature: razorpaySignature,
+        failureReason: null,
+        paidAt: now,
+      },
+    });
+
+    // Already activated by the other call
+    if (claimed.count === 0) {
+      return tx.subscription.findUniqueOrThrow({
+        where: { id: payment.subscriptionId },
+      });
+    }
+
+    const snapshot = payment.subscription.planSnapshot as {
+      validityType?: "DURATION" | "FIXED_DATE";
+      durationDays: number | null;
+      expiresAt: string | null;
+    };
+
+    // Fixed date plans run until the plan's end date
+    const expiresAt =
+      snapshot.validityType === "FIXED_DATE"
+        ? new Date(snapshot.expiresAt!)
+        : new Date(now.getTime() + snapshot.durationDays! * DAY_MS);
+
+    return tx.subscription.update({
+      where: { id: payment.subscriptionId },
+      data: { status: "ACTIVE", startsAt: now, expiresAt },
+    });
+  });
 
 export const verifyPayment = async (
   userId: string,
@@ -259,77 +306,65 @@ export const verifyPayment = async (
     return payment.subscription;
   }
 
-  if (payment.status !== "CREATED") {
+  if (payment.status === "REFUNDED") {
     throw new AppError(400, "This payment can no longer be verified");
   }
 
+  // The payment is left as it is, so a correct call or the webhook can still
+  // activate it
   if (
-    !isValidSignature(razorpayOrderId, razorpayPaymentId, razorpaySignature)
+    !isValidSignature(
+      `${razorpayOrderId}|${razorpayPaymentId}`,
+      razorpaySignature,
+      process.env.RAZORPAY_KEY_SECRET!,
+    )
   ) {
-    await prisma.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: "FAILED",
-        providerPaymentId: razorpayPaymentId,
-        failureReason: "Invalid payment signature",
-      },
-    });
-
     throw new AppError(400, "Payment verification failed");
   }
 
-  const snapshot = payment.subscription.planSnapshot as {
-    validityType?: "DURATION" | "FIXED_DATE";
-    durationDays: number | null;
-    expiresAt: string | null;
-  };
+  return activatePayment(payment, razorpayPaymentId, razorpaySignature);
+};
 
-  return prisma.$transaction(async (tx) => {
-    // Guards against two verify calls racing each other
-    const claimed = await tx.payment.updateMany({
-      where: { id: payment.id, status: "CREATED" },
-      data: {
-        status: "SUCCESS",
-        providerPaymentId: razorpayPaymentId,
-        providerSignature: razorpaySignature,
-        paidAt: new Date(),
-      },
-    });
+// Both events carry the captured payment
+const PAID_EVENTS = ["payment.captured", "order.paid"];
 
-    if (claimed.count === 0) {
-      return tx.subscription.findUniqueOrThrow({
-        where: { id: payment.subscriptionId },
-      });
-    }
+// Activates paid orders even if the app never calls verify-payment. Throwing
+// makes Razorpay retry later, so events we don't need return normally.
+export const handleWebhook = async (rawBody: unknown, signature?: string) => {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
 
-    const now = new Date();
+  if (!secret) {
+    throw new AppError(503, "Webhook is not configured");
+  }
 
-    // Fixed date plans run from purchase until the plan's end date
-    if (snapshot.validityType === "FIXED_DATE") {
-      return tx.subscription.update({
-        where: { id: payment.subscriptionId },
-        data: {
-          status: "ACTIVE",
-          startsAt: now,
-          expiresAt: new Date(snapshot.expiresAt!),
-        },
-      });
-    }
+  if (
+    !Buffer.isBuffer(rawBody) ||
+    !signature ||
+    !isValidSignature(rawBody, signature, secret)
+  ) {
+    throw new AppError(400, "Invalid webhook signature");
+  }
 
-    // A renewal bought before expiry starts when the current access ends
-    const latest = await tx.subscription.findFirst({
-      where: { userId, status: "ACTIVE", expiresAt: { gt: now } },
-      orderBy: { expiresAt: "desc" },
-    });
+  const event = JSON.parse(rawBody.toString("utf8"));
 
-    const startsAt = latest?.expiresAt ?? now;
-    const expiresAt = new Date(startsAt.getTime() + snapshot.durationDays! * DAY_MS);
+  if (!PAID_EVENTS.includes(event.event)) return;
 
-    return tx.subscription.update({
-      where: { id: payment.subscriptionId },
-      data: { status: "ACTIVE", startsAt, expiresAt },
-    });
+  const entity = event.payload?.payment?.entity;
+
+  // Payments made outside our checkout have no order
+  if (!entity?.id || !entity.order_id) return;
+
+  const payment = await prisma.payment.findUnique({
+    where: { providerOrderId: entity.order_id },
+    include: { subscription: true },
   });
+
+  if (!payment) {
+    console.error("Razorpay webhook: no payment for order", entity.order_id);
+    return;
+  }
+
+  await activatePayment(payment, entity.id);
 };
 
 export const getMySubscription = async (userId: string) => {

@@ -1,7 +1,38 @@
 import type { NextFunction, Request, Response } from "express";
 
+import { Prisma } from "../generated/prisma/client.js";
 import { AppError } from "../utils/app-error.js";
 import { sendResponse } from "../utils/response.js";
+
+// Turns database errors a client can act on into a proper response. Anything
+// else returns null and stays a 500.
+const fromPrismaError = (error: unknown, method: string): AppError | null => {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return null;
+
+  // Unique constraint
+  if (error.code === "P2002") {
+    return new AppError(409, "A record with these details already exists");
+  }
+
+  // onDelete: Restrict. Newer Postgres versions report it as 23001, which
+  // Prisma doesn't map to P2003.
+  const isRestricted = error.message.includes("Code: `23001`");
+
+  // Foreign key: on delete the record is still referenced, otherwise the
+  // request points at a record that doesn't exist
+  if (isRestricted || error.code === "P2003") {
+    return isRestricted || method === "DELETE"
+      ? new AppError(409, "This record is in use and cannot be deleted")
+      : new AppError(409, "A related record does not exist");
+  }
+
+  // Record to update, delete or read is missing
+  if (error.code === "P2025") {
+    return new AppError(404, "Record not found");
+  }
+
+  return null;
+};
 
 export const errorMiddleware = (
   error: unknown,
@@ -47,12 +78,15 @@ export const errorMiddleware = (
 
   console.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
 
-  if (error instanceof AppError) {
+  const clientError =
+    error instanceof AppError ? error : fromPrismaError(error, req.method);
+
+  if (clientError) {
     return sendResponse(
       res,
-      error.statusCode,
+      clientError.statusCode,
       false,
-      error.message,
+      clientError.message,
     );
   }
 

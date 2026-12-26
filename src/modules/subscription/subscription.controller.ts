@@ -136,6 +136,17 @@ export const verifyPayment = async (req: Request, res: Response, next: NextFunct
   }
 };
 
+// Called by Razorpay, not the app. req.body is the raw request body.
+export const razorpayWebhook = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await subscriptionService.handleWebhook(req.body, req.get("x-razorpay-signature"));
+
+    return sendResponse(res, 200, true, "Webhook received");
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getMySubscription = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const result = await subscriptionService.getMySubscription(req.user!.id);

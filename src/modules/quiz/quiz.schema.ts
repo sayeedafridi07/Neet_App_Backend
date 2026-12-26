@@ -7,7 +7,7 @@ import { formBoolean, formJson } from "../../utils/form.js";
 // would silently overwrite the marking scheme, so normalise them away first.
 const optionalMarks = z.preprocess(
   (value) => (value === null || value === "" ? undefined : value),
-  z.coerce.number().finite("Marks must be a finite number").optional(),
+  z.coerce.number().int("Marks must be a whole number").optional(),
 );
 
 // Unlike the marking scheme, an explicit null here is meaningful: it detaches

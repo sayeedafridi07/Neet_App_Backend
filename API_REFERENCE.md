@@ -285,6 +285,7 @@ Invalid questions are skipped and reported; valid ones are imported.
 |---|---|---|---|---|
 | POST | `/subscriptions/checkout` | S | `{ planId }` | `{ subscriptionId, orderId, amount, currency, keyId, plan }` |
 | POST | `/subscriptions/verify-payment` | S | `{ razorpayOrderId, razorpayPaymentId, razorpaySignature }` | activated subscription (idempotent) |
+| POST | `/subscriptions/webhook` | Razorpay signature | Razorpay event (`payment.captured`, `order.paid`) | — |
 | GET | `/subscriptions/me` | S | — | `{ isSubscribed, current, upcoming[], accessExpiresAt }` |
 | GET | `/subscriptions/plans` | A | `?page&limit&search&isActive` | |
 | GET | `/subscriptions/plans/:id` | A | — | |
@@ -296,7 +297,8 @@ Invalid questions are skipped and reported; valid ones are imported.
 **Payment flow**
 1. `checkout` creates a Razorpay order, a `PENDING` subscription and a `CREATED` payment.
 2. The app opens Razorpay with `keyId`, `orderId`, `amount`.
-3. `verify-payment` checks the signature → payment `SUCCESS`, subscription `ACTIVE`. If the user already has an active plan, the new one starts when that one ends (it shows under `upcoming`).
+3. `verify-payment` checks the signature → payment `SUCCESS`, subscription `ACTIVE`. The plan starts immediately. A bad signature returns `400` and leaves the payment unchanged, so it can be verified again.
+4. Razorpay also calls `webhook`, which activates the subscription the same way if the app never reached `verify-payment`. Whichever comes first activates it; the other changes nothing.
 
 ### 4.11 Dashboard — `/dashboard` (A)
 | Method | Path | Query |

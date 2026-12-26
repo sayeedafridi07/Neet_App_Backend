@@ -259,6 +259,7 @@ export const createQuiz = async (appId: string, data: CreateQuizData) => {
       wrongMarks: data.wrongMarks,
       skippedMarks: data.skippedMarks,
       order: data.order,
+      isActive: data.isActive,
     },
     include: quizInclude,
   });

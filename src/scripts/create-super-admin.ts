@@ -4,8 +4,14 @@ import prisma from "../config/prisma.js";
 
 const createSuperAdmin = async () => {
   try {
-    const email = "superadmin@gemineet.in";
-    const password = "Super@123";
+    const email = process.env.SUPER_ADMIN_EMAIL;
+    const password = process.env.SUPER_ADMIN_PASSWORD;
+
+    if (!email || !password) {
+      throw new Error(
+        "SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD must be set in .env",
+      );
+    }
 
     const existing = await prisma.admin.findUnique({
       where: { email },
