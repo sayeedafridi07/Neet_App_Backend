@@ -14,7 +14,6 @@ const app = express();
 
 // Use the client IP from X-Forwarded-For set by the one proxy in front of the app
 app.set("trust proxy", 1);
-
 app.use(helmet());
 app.use(cors());
 
