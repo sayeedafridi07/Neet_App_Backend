@@ -35,6 +35,29 @@ export const trendsQuerySchema = z
     message: "Daily grouping is not available for period=all; use week or month",
   });
 
+// Admin list of every student in the app
+export const studentsPerformanceQuerySchema = z.object({
+  period,
+  ...scopeFilters,
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  search: z.string().trim().optional(),
+  sortBy: z
+    .enum([
+      "accuracy",
+      "averageScore",
+      "totalScore",
+      "completedAttempts",
+      "lastAttemptAt",
+      "name",
+    ])
+    .default("accuracy"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
+});
+
 export type AnalyticsQuery = z.infer<typeof analyticsQuerySchema>;
 export type ChapterAnalyticsQuery = z.infer<typeof chapterAnalyticsQuerySchema>;
 export type TrendsQuery = z.infer<typeof trendsQuerySchema>;
+export type StudentsPerformanceQuery = z.infer<
+  typeof studentsPerformanceQuerySchema
+>;

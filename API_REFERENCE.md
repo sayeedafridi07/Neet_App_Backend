@@ -328,3 +328,13 @@ One app per exam and language. `ADMIN` only sees apps assigned to them; `SUPER_A
 | POST | `/notifications/:id/retry` | A | — (failed only) |
 
 `targetType: "TOPIC"` reaches every student of the selected app. The app's slug is the FCM topic, e.g. `neet-gu`, so no topic is sent in the request.
+
+### 4.14 Student performance (admin) — `/analytics`
+| Method | Path | Auth | Query |
+|---|---|---|---|
+| GET | `/analytics/students` | A | `?page&limit&search&period (7d, 30d, 90d, all; default all)&classId&subjectId&chapterId&sortBy (accuracy, averageScore, totalScore, completedAttempts, lastAttemptAt, name; default accuracy)&sortOrder (asc, desc; default desc)` |
+
+Returns `{ overview, students, pagination }` for the selected app. Only submitted and auto-submitted attempts count. Students with no matching attempts are listed last when sorting by `accuracy`, `averageScore` or `lastAttemptAt`.
+
+- `overview` covers every student in the app for the chosen period and class/subject/chapter; `search` and paging do not change it. It has participation, question totals, `accuracy`, `averageScore` (marks per attempt), an overall `performanceLevel` and `distribution` (number of students at each level).
+- `performanceLevel` is based on accuracy (correct ÷ answered): `STRONG` ≥ 80%, `AVERAGE` ≥ 50%, `WEAK` < 50%, `NOT_ENOUGH_DATA` when fewer than 20 questions were answered, `NOT_ATTEMPTED` when none were.
