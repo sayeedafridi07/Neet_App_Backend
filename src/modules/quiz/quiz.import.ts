@@ -424,7 +424,10 @@ export const parseQuestionsFromHtml = (html: string, images: DocImage[] = []): P
       continue;
     }
 
-    const explanationMatch = line.match(PATTERNS.explanation);
+    // In assertion-reason questions "Reason:" is part of the question, so it only
+    // labels an explanation once the question is answered.
+    const isStemReason = !isAnswered(current) && /^Reason/i.test(line);
+    const explanationMatch = isStemReason ? null : line.match(PATTERNS.explanation);
 
     if (explanationMatch) {
       current.explanation.push(explanationMatch[1]!);
