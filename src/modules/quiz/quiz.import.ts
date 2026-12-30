@@ -7,6 +7,7 @@ import { isSupportedImage } from "../../config/multer.js";
 import { replaceEquations } from "./quiz.omml.js";
 import { QuestionType } from "../../generated/prisma/enums.js";
 import { createQuestionSchema, type CreateQuestionData } from "./quiz.schema.js";
+import { readCellImages } from "./quiz.xlsx-images.js";
 
 export type DocImage = {
   buffer: Buffer;
@@ -44,6 +45,9 @@ const PATTERNS = {
   numericalAnswer:
     /^(?:(?:Correct\s+)?Ans(?:wer)?|Correct\s+Answer)\s*[:.\-–]?\s*(-?\d+(?:\.\d+)?)\s*(?:±\s*(\d+(?:\.\d+)?))?\s*\.?$/i,
 
+  // Any line labelled as an answer, whether or not its value can be read.
+  answerLabel: /^\**\s*(?:(?:Correct\s+)?Ans(?:wer)?|Correct\s+Option)\s*\**\s*[:.\-–]/i,
+
   explanation: /^(?:Explanation|Exp|Sol|Solution|Hint|Reason)\s*[:.\-–]\s*(.*)$/is,
 };
 
@@ -53,6 +57,9 @@ const normalizeOption = (label: string) => {
 
   return /^[1-6]$/.test(value) ? OPTION_LETTERS[Number(value) - 1]! : value;
 };
+
+// Word often types minus as "−" (U+2212); the number parser needs "-"
+const normalizeMinus = (line: string) => line.replace(/\u2212/g, "-");
 
 // Labels like "**Q1. **Text" or "**Ans: (d)**" are bolded in some docs,
 // which breaks the anchored patterns. Unwrap the leading bold if that helps.
@@ -64,7 +71,9 @@ const unwrapBoldPrefix = (line: string) => {
   }
 
   const candidate = (match[2]! + match[3]!).trim();
-  const matchesAny = Object.values(PATTERNS).some((pattern) => pattern.test(candidate));
+  const matchesAny = Object.values(PATTERNS).some((pattern) =>
+    pattern.test(normalizeMinus(candidate)),
+  );
 
   return matchesAny ? candidate : line;
 };
@@ -245,14 +254,15 @@ type Draft = {
   answer: string | null;
   // NUMERICAL: set instead of answer when the question has no options
   numerical: { answer: string; tolerance?: string } | null;
+  // An "Ans:" line whose value could not be read; the question is rejected
+  unreadableAnswer: string | null;
   questionImages: number[];
   explanationImages: number[];
 };
 
-const isAnswered = (draft: Draft) => draft.answer !== null || draft.numerical !== null;
-
-// Word often types minus as "−" (U+2212); the number parser needs "-"
-const normalizeMinus = (line: string) => line.replace(/\u2212/g, "-");
+// An unreadable answer still ends the question, so the next one is not merged in.
+const isAnswered = (draft: Draft) =>
+  draft.answer !== null || draft.numerical !== null || draft.unreadableAnswer !== null;
 
 const plain = (markdown: string) => markdown.replace(/\*+|\$[_^]\{|\}\$/g, "").trim();
 
@@ -265,6 +275,10 @@ const join = (lines: string[]) =>
 const validate = (draft: Draft, index: number, images: DocImage[]): ParsedQuestion => {
   const preview = plain(draft.question.find(Boolean) ?? "").slice(0, 80);
   const fail = (error: string): ParsedQuestion => ({ index, preview, error });
+
+  if (draft.unreadableAnswer !== null) {
+    return fail(`Could not read the answer line "${draft.unreadableAnswer}"`);
+  }
 
   if (draft.numerical) {
     return validateNumerical(draft, index, preview, images);
@@ -389,6 +403,7 @@ export const parseQuestionsFromHtml = (html: string, images: DocImage[] = []): P
         explanation: [],
         answer: null,
         numerical: null,
+        unreadableAnswer: null,
         questionImages: [...block.images],
         explanationImages: [],
       };
@@ -420,6 +435,13 @@ export const parseQuestionsFromHtml = (html: string, images: DocImage[] = []): P
       current.answer = normalizeOption(answerMatch[1]!);
       current.explanationImages.push(...block.images);
       // Lines after the answer are the explanation, labelled or not.
+      section = "explanation";
+      continue;
+    }
+
+    if (!isAnswered(current) && PATTERNS.answerLabel.test(line)) {
+      current.unreadableAnswer = line.replace(/\*+/g, "").trim().slice(0, 80);
+      current.explanationImages.push(...block.images);
       section = "explanation";
       continue;
     }
@@ -538,6 +560,8 @@ const cellText = (cell: ExcelJS.Cell) => {
 // "Answer" (a letter) and an optional "Explanation". Other columns are ignored.
 // A row with no options is NUMERICAL: "Answer" holds the number and an optional
 // "Tolerance" column the allowed difference.
+// Pictures in the question, option and explanation cells are imported too, one
+// per cell. An option can be just a picture.
 export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQuestion[]> => {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
@@ -568,11 +592,32 @@ export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQues
     return column ? [{ letter, column }] : [];
   });
 
+  const cellImages = await readCellImages(buffer, workbook, sheet);
   const results: ParsedQuestion[] = [];
 
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber);
-    const read = (column?: number) => (column ? cellText(row.getCell(column)) : "");
+
+    const imagesIn = (column?: number) =>
+      (column && cellImages.get(row.getCell(column).address)) || [];
+
+    // A cell holding a picture reads as "#VALUE!", which is not its text.
+    const read = (column?: number) => {
+      if (!column) {
+        return "";
+      }
+
+      const cell = row.getCell(column);
+      return cell.type === ExcelJS.ValueType.Error && imagesIn(column).length ? "" : cellText(cell);
+    };
+
+    const readImage = (column?: number) =>
+      imagesIn(column)
+        .map((image): DocImage => ({
+          buffer: image,
+          contentType: detectImageType(image) ?? "application/octet-stream",
+        }))
+        .find((image) => isSupportedImage(image.contentType, image.buffer.length));
 
     const question = read(questionColumn);
     const answerText = read(answerColumn);
@@ -585,8 +630,16 @@ export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQues
     const index = results.length + 1;
     const preview = question.slice(0, 80);
     const options = optionColumns
-      .map(({ letter, column }) => ({ letter, text: read(column) }))
-      .filter((option) => option.text);
+      .map(({ letter, column }) => ({
+        letter,
+        text: read(column),
+        image: readImage(column),
+        hasImage: imagesIn(column).length > 0,
+      }))
+      .filter((option) => option.text || option.hasImage);
+
+    const image = readImage(questionColumn);
+    const explanationImage = readImage(explanationColumn);
 
     const describeErrors = (error: { issues: { path: PropertyKey[]; message: string }[] }) =>
       `Row ${rowNumber}: ${error.issues
@@ -605,9 +658,20 @@ export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQues
 
       results.push(
         parsed.success
-          ? { index, preview, data: parsed.data }
+          ? { index, preview, data: parsed.data, image, explanationImage }
           : { index, preview, error: describeErrors(parsed.error) },
       );
+      continue;
+    }
+
+    const unusable = options.find((option) => !option.text && !option.image);
+
+    if (unusable) {
+      results.push({
+        index,
+        preview,
+        error: `Row ${rowNumber}: the image in option ${unusable.letter.toUpperCase()} must be a JPG, PNG, WebP or GIF of at most 5MB`,
+      });
       continue;
     }
 
@@ -646,7 +710,14 @@ export const parseQuestionsFromXlsx = async (buffer: Buffer): Promise<ParsedQues
       continue;
     }
 
-    results.push({ index, preview, data: parsed.data });
+    results.push({
+      index,
+      preview,
+      data: parsed.data,
+      image,
+      optionImages: options.map((option) => option.image),
+      explanationImage,
+    });
   }
 
   return results;
